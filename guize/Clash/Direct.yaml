@@ -149,3 +149,6 @@ payload:
   - DOMAIN-SUFFIX,ss2.us
   - DOMAIN-SUFFIX,digicert.com
   - DOMAIN-SUFFIX,amazontrust.com
+  - DOMAIN-SUFFIX,doubao.com
+  - DOMAIN,speech.bytedance.com
+  - DOMAIN,dig.bdurl.net
