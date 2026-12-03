@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.3
+// @version      1.3.5
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
-// @description  双击网页空白处只显示中文译文，再双击恢复原文。点击链接、文字、表单或滚动时不触发。
+// @description  双击空白处或点右下角按钮，切换中文译文和原文。
 // @match        http://*/*
 // @match        https://*/*
 // @exclude      https://translate.google.com/*
@@ -36,8 +36,10 @@
   }
   let cfg = readSettings();
   const TARGET = 'zh-CN';
-  const doubleTapMs = 330;
-  const doubleTapPx = 28;
+  const doubleTapMs = 480;
+  const doubleTapPx = 44;
+  const maxTapMovePx = 16;
+  const maxTapDurationMs = 380;
   const blockSelector = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,figcaption,dd,dt,td,th,div';
   const interactive = 'a,button,input,textarea,select,label,summary,[contenteditable]:not([contenteditable="false"]),[role="button"],[role="link"],[role="textbox"],[role="menuitem"],[onclick],iframe,video,audio,canvas,svg,img';
   const skip = interactive + ',nav,footer,aside,form,pre,code,script,style,noscript,[hidden],[aria-hidden="true"],[role="navigation"],[role="menu"],[data-bt-own]';
@@ -55,8 +57,11 @@
   let badge = null;
   let hideTimer;
   let jobs = new Set();
+  let floatingButton = null;
+  const BUTTON_KEY = 'showFloatingTranslateButton';
 
   function note(text, action, sticky = false) {
+    syncButton();
     clearTimeout(hideTimer);
     badge?.remove();
     if (!text) { badge = null; return; }
@@ -92,7 +97,7 @@
 
   function isBlank(touch) {
     const x = touch.clientX, y = touch.clientY;
-    if (x < 8 || x > innerWidth - 8) return false;
+    if (x < 5 || x > innerWidth - 5) return false;
     const el = document.elementFromPoint(x, y);
     return Boolean(el && !el.closest(interactive + ',[data-bt-own]') &&
       !String(window.getSelection() || '').trim() && !hasTextAt(x, y));
@@ -102,14 +107,17 @@
     pending = null;
     if (e.touches.length !== 1) { lastTap = null; return; }
     const t = e.touches[0];
-    if (!isBlank(t)) { lastTap = null; return; }
-    pending = { id: t.identifier, x: t.clientX, y: t.clientY, time: performance.now() };
+    // 在抬手时只判断一次落点，避免轻微手指漂移导致重复判定。
+    pending = {
+      id:t.identifier, x:t.clientX, y:t.clientY, time:performance.now(),
+      sx:window.scrollX, sy:window.scrollY
+    };
   }
 
   function onMove(e) {
     if (!pending) return;
-    const t = [...e.touches].find(item => item.identifier === pending.id);
-    if (e.touches.length !== 1 || !t || Math.hypot(t.clientX - pending.x, t.clientY - pending.y) > 10) reset();
+    const t = Array.from(e.touches).find(item => item.identifier === pending.id);
+    if (e.touches.length !== 1 || !t || Math.hypot(t.clientX - pending.x, t.clientY - pending.y) > maxTapMovePx) reset();
   }
 
   function reset() { pending = lastTap = null; }
@@ -118,12 +126,13 @@
     if (!pending) return;
     const p = pending, now = performance.now();
     pending = null;
-    const t = [...e.changedTouches].find(item => item.identifier === p.id);
-    if (!t || e.touches.length || now - p.time > 260 ||
-        Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10 || !isBlank(t)) {
+    const t = Array.from(e.changedTouches).find(item => item.identifier === p.id);
+    if (!t || e.touches.length || now - p.time > maxTapDurationMs ||
+        Math.hypot(t.clientX - p.x, t.clientY - p.y) > maxTapMovePx ||
+        Math.hypot(window.scrollX - p.sx, window.scrollY - p.sy) > 6 || !isBlank(t)) {
       lastTap = null; return;
     }
-    if (lastTap && now - lastTap.time <= doubleTapMs &&
+    if (lastTap && p.time - lastTap.time <= doubleTapMs &&
         Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) <= doubleTapPx) {
       lastTap = null;
       if (e.cancelable) e.preventDefault();
@@ -359,20 +368,53 @@
     }
   }
 
-  function toggle() {
+  function toggle(viaButton = false) {
     const now = performance.now();
-    // 网络请求未返回首段时，连续双击不取消正在进行的翻译。
-    if (busy && (firstVisibleAt === null || now - firstVisibleAt < 850)) return;
-    if (now - lastToggleAt < 650) return;
+    // 刚开始翻译时忽略重复按键；显示首段后，按钮可明确地恢复原文。
+    if (busy && (firstVisibleAt === null || (viaButton !== true && now - firstVisibleAt < 850))) return;
+    if (now - lastToggleAt < (viaButton === true ? 250 : 650)) return;
     lastToggleAt = now;
     if (active) stop(); else void start();
   }
-  document.addEventListener('touchstart', onStart, { passive: true });
-  document.addEventListener('touchmove', onMove, { passive: true });
-  document.addEventListener('touchcancel', reset, { passive: true });
-  document.addEventListener('touchend', onEnd, { passive: false });
+  function syncButton() {
+    if (!floatingButton) return;
+    const waiting = busy && firstVisibleAt === null;
+    const label = waiting ? '正在翻译，请稍等' : active ? '恢复原文' : '翻译网页为中文';
+    floatingButton.textContent = waiting ? '…' : active ? '原' : '译';
+    floatingButton.setAttribute('aria-label', label);
+    floatingButton.setAttribute('aria-disabled', String(waiting));
+    floatingButton.title = label;
+  }
+
+  function updateFloatingButton() {
+    if (GM_getValue(BUTTON_KEY, true) === false) {
+      floatingButton?.remove();
+      floatingButton = null;
+      return;
+    }
+    if (floatingButton?.isConnected || !document.body) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute(mark, '');
+    button.style.cssText = 'all:initial;box-sizing:border-box;display:grid;place-items:center;position:fixed;z-index:2147483646;right:calc(12px + env(safe-area-inset-right));bottom:calc(52px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;background:#1f2937;color:#fff;border:1px solid #ffffff55;box-shadow:0 2px 9px #0004;cursor:pointer;font:600 17px/1 -apple-system,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none;';
+    button.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggle(true); });
+    document.body.append(button);
+    floatingButton = button;
+    syncButton();
+  }
+
+  updateFloatingButton();
+  window.addEventListener('pageshow', updateFloatingButton);
+  document.addEventListener('touchstart', onStart, { capture: true, passive: true });
+  document.addEventListener('touchmove', onMove, { capture: true, passive: true });
+  document.addEventListener('touchcancel', reset, { capture: true, passive: true });
+  document.addEventListener('touchend', onEnd, { capture: true, passive: false });
   if (typeof GM_registerMenuCommand === 'function') {
-    GM_registerMenuCommand('翻译整页 / 恢复原文', toggle);
+    GM_registerMenuCommand('翻译整页 / 恢复原文', () => toggle());
+    GM_registerMenuCommand('显示 / 隐藏翻译按钮', () => {
+      GM_setValue(BUTTON_KEY, GM_getValue(BUTTON_KEY, true) === false);
+      updateFloatingButton();
+    });
     GM_registerMenuCommand('设置 Google 翻译地址和口令', () => {
       if (location.origin !== 'https://example.com') {
         note('请在 Safari 打开 https://example.com 后再设置');
