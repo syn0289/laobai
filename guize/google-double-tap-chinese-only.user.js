@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.2
+// @version      1.3.3
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @description  双击网页空白处只显示中文译文，再双击恢复原文。点击链接、文字、表单或滚动时不触发。
@@ -46,6 +46,9 @@
   const rendered = new Set();
   const originals = [];
   let active = false;
+  let busy = false;
+  let firstVisibleAt = null;
+  let lastToggleAt = -Infinity;
   let run = 0;
   let pending = null;
   let lastTap = null;
@@ -261,6 +264,8 @@
 
   function stop() {
     active = false;
+    busy = false;
+    firstVisibleAt = null;
     run++;
     for (const job of [...jobs]) job.cancel();
     jobs.clear();
@@ -297,6 +302,8 @@
     if (!cfg) { note('请先在篡改猴设置 Google 翻译地址和口令'); return; }
     const token = ++run;
     active = true;
+    busy = true;
+    firstVisibleAt = null;
     note('正在翻译眼前的内容…', null, true);
     // 让 Safari 有机会先绘制反馈，再整理本页正文。
     await new Promise(resolve => {
@@ -307,7 +314,7 @@
     });
     if (token !== run) return;
     const blocks = pageBlocks();
-    if (!blocks.length) { active = false; note('没找到需要翻译的正文'); return; }
+    if (!blocks.length) { active = false; busy = false; note('没找到需要翻译的正文'); return; }
     blocks.sort((a, b) => a.distance - b.distance);
     const byText = new Map();
     for (const b of blocks) {
@@ -316,7 +323,10 @@
     }
     const work = [];
     for (const [text, elements] of byText) {
-      if (cache.has(text)) for (const el of elements) show(el, text, cache.get(text));
+      if (cache.has(text)) {
+        for (const el of elements) show(el, text, cache.get(text));
+        if (rendered.size && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
+      }
       else {
         const parts = splitText(text);
         const task = { text, elements, answers:new Array(parts.length), pending:parts.length };
@@ -324,7 +334,6 @@
       }
     }
     try {
-      let firstPaint = false;
       await queueBatches(work, token, (batch, values) => {
         batch.forEach(({i, task}, index) => {
           task.answers[i] = values[index].trim();
@@ -332,12 +341,14 @@
           const renderedText = task.answers.join(' ');
           cachePut(task.text, renderedText);
           for (const el of task.elements) show(el, task.text, renderedText);
-          if (!firstPaint) { firstPaint = true; note(''); }
+          if (rendered.size && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
         });
       });
-      if (token === run) note('翻译完成，再双击恢复原文');
+      if (token === run) { busy = false; note('翻译完成，再双击恢复原文'); }
     } catch (error) {
       if (token !== run || error?.cancelled) return;
+      busy = false;
+      if (!rendered.size) active = false;
       const code = error?.code;
       const label = code === 'BAD_SECRET' ? '口令不匹配，请在篡改猴重新设置' :
         code === 'QUOTA' ? 'Google 今日额度已用完' :
@@ -348,7 +359,14 @@
     }
   }
 
-  function toggle() { if (active) stop(); else void start(); }
+  function toggle() {
+    const now = performance.now();
+    // 网络请求未返回首段时，连续双击不取消正在进行的翻译。
+    if (busy && (firstVisibleAt === null || now - firstVisibleAt < 850)) return;
+    if (now - lastToggleAt < 650) return;
+    lastToggleAt = now;
+    if (active) stop(); else void start();
+  }
   document.addEventListener('touchstart', onStart, { passive: true });
   document.addEventListener('touchmove', onMove, { passive: true });
   document.addEventListener('touchcancel', reset, { passive: true });
