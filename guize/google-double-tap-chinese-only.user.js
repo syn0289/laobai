@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.1
+// @version      1.3.2
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @description  双击网页空白处只显示中文译文，再双击恢复原文。点击链接、文字、表单或滚动时不触发。
@@ -53,7 +53,7 @@
   let hideTimer;
   let jobs = new Set();
 
-  function note(text, action) {
+  function note(text, action, sticky = false) {
     clearTimeout(hideTimer);
     badge?.remove();
     if (!text) { badge = null; return; }
@@ -66,7 +66,7 @@
     if (action) el.addEventListener('click', action);
     document.body?.append(el);
     badge = el;
-    if (!action) hideTimer = setTimeout(() => { if (badge === el) { el.remove(); badge = null; } }, 2400);
+    if (!action && !sticky) hideTimer = setTimeout(() => { if (badge === el) { el.remove(); badge = null; } }, 2400);
   }
 
   function hasTextAt(x, y) {
@@ -167,7 +167,9 @@
       const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
       const letters = (text.match(/\p{L}/gu) || []).length;
       if (!kana && han / letters > 0.85) continue;
-      found.push({ el, text });
+      const rect = el.getBoundingClientRect();
+      const distance = rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - innerHeight);
+      found.push({ el, text, distance });
     }
     return found;
   }
@@ -268,22 +270,45 @@
     note('');
   }
 
+  async function queueBatches(work, token, applyBatch) {
+    // 首批只送两个文本片段，余下每批最多八个。至多两批同时进行。
+    const batches = work.length ? [work.slice(0, 2)] : [];
+    for (let i = 2; i < work.length; i += 8) batches.push(work.slice(i, i + 8));
+    let next = 0, failure, failed = false;
+    async function worker() {
+      while (!failed && token === run && next < batches.length) {
+        const batch = batches[next++];
+        try {
+          const values = await requestGoogle(batch.map(b => b.part), token);
+          if (token !== run) return;
+          applyBatch(batch, values);
+        } catch (error) {
+          if (token !== run || error?.cancelled) return;
+          if (!failed) { failed = true; failure = error; }
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(2, batches.length) }, () => worker()));
+    if (failed) throw failure;
+  }
+
   async function start() {
     cfg = readSettings();
     if (!cfg) { note('请先在篡改猴设置 Google 翻译地址和口令'); return; }
     const token = ++run;
     active = true;
+    note('正在翻译眼前的内容…', null, true);
+    // 让 Safari 有机会先绘制反馈，再整理本页正文。
+    await new Promise(resolve => {
+      let timer;
+      const resume = () => { clearTimeout(timer); resolve(); };
+      timer = setTimeout(resume, 36);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(resume));
+    });
+    if (token !== run) return;
     const blocks = pageBlocks();
     if (!blocks.length) { active = false; note('没找到需要翻译的正文'); return; }
-    note('正在翻译网页…');
-    // 从当前视口开始，然后覆盖本页已加载的正文，不会自动加载无限滚动内容。
-    blocks.sort((a, b) => {
-      const weight = el => {
-        const r = el.getBoundingClientRect();
-        return r.bottom < 0 ? -r.bottom : Math.max(0, r.top - innerHeight);
-      };
-      return weight(a.el) - weight(b.el);
-    });
+    blocks.sort((a, b) => a.distance - b.distance);
     const byText = new Map();
     for (const b of blocks) {
       if (!byText.has(b.text)) byText.set(b.text, []);
@@ -299,19 +324,17 @@
       }
     }
     try {
-      for (let i = 0; i < work.length; i += 8) {
-        if (token !== run) return;
-        const batch = work.slice(i, i + 8);
-        const values = await requestGoogle(batch.map(b => b.part), token);
-        if (token !== run) return;
+      let firstPaint = false;
+      await queueBatches(work, token, (batch, values) => {
         batch.forEach(({i, task}, index) => {
           task.answers[i] = values[index].trim();
           if (--task.pending) return;
           const renderedText = task.answers.join(' ');
           cachePut(task.text, renderedText);
           for (const el of task.elements) show(el, task.text, renderedText);
+          if (!firstPaint) { firstPaint = true; note(''); }
         });
-      }
+      });
       if (token === run) note('翻译完成，再双击恢复原文');
     } catch (error) {
       if (token !== run || error?.cancelled) return;
