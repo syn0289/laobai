@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.7
+// @version      1.3.8
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @description  双击空白处或点右下角按钮，切换中文译文和原文。
@@ -60,7 +60,7 @@
   let floatingButton = null;
   const BUTTON_KEY = 'showFloatingTranslateButton';
   const BUTTON_LAYOUT_KEY = 'floatingTranslateButtonLayout';
-  const DEFAULT_LAYOUT = Object.freeze({ size:56, bottom:110, side:'right' });
+  const DEFAULT_LAYOUT = Object.freeze({ size:56, bottom:110, side:'right', showCompletion:false });
   let layoutPanel = null;
 
   function note(text, action, sticky = false) {
@@ -356,7 +356,7 @@
           if (rendered.size && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
         });
       });
-      if (token === run) { busy = false; note('翻译完成，再双击恢复原文'); }
+      if (token === run) finishTranslation();
     } catch (error) {
       if (token !== run || error?.cancelled) return;
       busy = false;
@@ -369,6 +369,11 @@
         code === 'TIMEOUT' ? 'Google 翻译超时，点此重试' : 'Google 翻译未完成，点此重试';
       note(label, () => { stop(); void start(); });
     }
+  }
+
+  function finishTranslation() {
+    busy = false;
+    note(readLayout().showCompletion ? '翻译完成，再双击恢复原文' : '');
   }
 
   function toggle(viaButton = false) {
@@ -395,7 +400,8 @@
     return {
       size:bounded(value?.size, DEFAULT_LAYOUT.size, 36, 88),
       bottom:bounded(value?.bottom, DEFAULT_LAYOUT.bottom, 24, 260),
-      side:value?.side === 'left' ? 'left' : 'right'
+      side:value?.side === 'left' ? 'left' : 'right',
+      showCompletion:value?.showCompletion === true
     };
   }
 
@@ -425,7 +431,7 @@
     panel.setAttribute(mark, '');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', '翻译按钮设置');
-    panel.style.cssText = 'all:initial;position:fixed;z-index:2147483647;box-sizing:border-box;top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));width:min(290px, calc(100vw - 32px));padding:16px;border-radius:14px;background:#202124;color:white;box-shadow:0 4px 24px #0006;font:15px/1.35 -apple-system,sans-serif;';
+    panel.style.cssText = 'all:initial;position:fixed;z-index:2147483647;box-sizing:border-box;top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));width:min(290px, calc(100vw - 32px));padding:16px;max-height:calc(100vh - 32px);overflow:auto;border-radius:14px;background:#202124;color:white;box-shadow:0 4px 24px #0006;font:15px/1.35 -apple-system,sans-serif;';
     const title = document.createElement('strong');
     title.textContent = '翻译按钮设置';
     panel.append(title);
@@ -469,6 +475,21 @@
     sideLabel.append(sideText, sideInput);
     panel.append(sideLabel);
     sliders.side();
+    const noticeLabel = document.createElement('label');
+    noticeLabel.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;';
+    const noticeText = document.createElement('span');
+    noticeText.textContent = '翻译完成提示';
+    const noticeInput = document.createElement('input');
+    noticeInput.type = 'checkbox';
+    noticeInput.setAttribute('role', 'switch');
+    noticeInput.style.cssText = 'margin:0;width:22px;height:22px;accent-color:#93c5fd;';
+    sliders.showCompletion = () => { noticeInput.checked = draft.showCompletion; };
+    noticeInput.addEventListener('change', () => {
+      draft = cleanLayout({ ...draft, showCompletion:noticeInput.checked });
+    });
+    noticeLabel.append(noticeText, noticeInput);
+    panel.append(noticeLabel);
+    sliders.showCompletion();
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:6px;justify-content:space-between;margin-top:14px;';
     const close = (commit) => {
