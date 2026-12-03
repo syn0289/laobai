@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.5
+// @version      1.3.6
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @description  双击空白处或点右下角按钮，切换中文译文和原文。
@@ -59,6 +59,9 @@
   let jobs = new Set();
   let floatingButton = null;
   const BUTTON_KEY = 'showFloatingTranslateButton';
+  const BUTTON_LAYOUT_KEY = 'floatingTranslateButtonLayout';
+  const DEFAULT_LAYOUT = Object.freeze({ size:56, bottom:110 });
+  let layoutPanel = null;
 
   function note(text, action, sticky = false) {
     syncButton();
@@ -386,6 +389,87 @@
     floatingButton.title = label;
   }
 
+  function cleanLayout(value) {
+    const bounded = (x, fallback, min, max) =>
+      Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x))) : fallback;
+    return {
+      size:bounded(value?.size, DEFAULT_LAYOUT.size, 36, 88),
+      bottom:bounded(value?.bottom, DEFAULT_LAYOUT.bottom, 24, 260)
+    };
+  }
+
+  function readLayout() {
+    try { return cleanLayout(JSON.parse(GM_getValue(BUTTON_LAYOUT_KEY, '{}'))); }
+    catch (_) { return { ...DEFAULT_LAYOUT }; }
+  }
+
+  function applyLayout(value) {
+    if (!floatingButton) return;
+    const cfg = cleanLayout(value);
+    const visibleBottom = Math.min(cfg.bottom, Math.max(24, innerHeight - cfg.size - 35));
+    const style = floatingButton.style;
+    style.width = style.height = cfg.size + 'px';
+    style.fontSize = Math.max(14, Math.round(cfg.size * .37)) + 'px';
+    style.bottom = 'calc(' + visibleBottom + 'px + env(safe-area-inset-bottom))';
+  }
+
+  function openButtonSettings() {
+    if (!document.body) return;
+    if (layoutPanel?.isConnected) return;
+    const saved = readLayout();
+    let draft = { ...saved };
+    const panel = document.createElement('section');
+    panel.setAttribute(mark, '');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', '翻译按钮设置');
+    panel.style.cssText = 'all:initial;position:fixed;z-index:2147483647;box-sizing:border-box;top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));width:min(290px, calc(100vw - 32px));padding:16px;border-radius:14px;background:#202124;color:white;box-shadow:0 4px 24px #0006;font:15px/1.35 -apple-system,sans-serif;';
+    const title = document.createElement('strong');
+    title.textContent = '翻译按钮设置';
+    panel.append(title);
+    const hint = document.createElement('div');
+    hint.textContent = '拖动滑块，右下角会实时预览';
+    hint.style.cssText = 'margin:6px 0 14px;font-size:13px;opacity:.8;';
+    panel.append(hint);
+    const sliders = {};
+    for (const [key, label, min, max] of [['size','按钮大小',36,88],['bottom','离底部距离',24,260]]) {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:block;margin-top:10px;';
+      const output = document.createElement('span');
+      const input = document.createElement('input');
+      input.type = 'range'; input.min = String(min); input.max = String(max); input.step = '1';
+      input.style.cssText = 'display:block;width:100%;margin:4px 0 0;accent-color:#93c5fd;';
+      const refresh = () => { input.value = String(draft[key]); output.textContent = label + '：' + draft[key] + ' px'; };
+      input.addEventListener('input', () => {
+        draft = cleanLayout({ ...draft, [key]:Number(input.value) });
+        refresh(); applyLayout(draft);
+      });
+      wrap.append(output, input);
+      panel.append(wrap);
+      sliders[key] = refresh;
+      refresh();
+    }
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;justify-content:space-between;margin-top:14px;';
+    const close = (commit) => {
+      if (commit) GM_setValue(BUTTON_LAYOUT_KEY, JSON.stringify(draft));
+      applyLayout(commit ? draft : saved);
+      panel.remove(); layoutPanel = null;
+    };
+    for (const [label, fn] of [
+      ['恢复默认', () => { draft = { ...DEFAULT_LAYOUT }; for (const refresh of Object.values(sliders)) refresh(); applyLayout(draft); }],
+      ['取消', () => close(false)],
+      ['保存', () => close(true)]
+    ]) {
+      const control = document.createElement('button');
+      control.type = 'button'; control.textContent = label;
+      control.style.cssText = 'all:initial;cursor:pointer;font:inherit;color:#fff;padding:8px 9px;background:#374151;border-radius:8px;';
+      control.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); fn(); });
+      row.append(control);
+    }
+    panel.append(row);
+    document.body.append(panel); layoutPanel = panel;
+  }
+
   function updateFloatingButton() {
     if (GM_getValue(BUTTON_KEY, true) === false) {
       floatingButton?.remove();
@@ -400,17 +484,20 @@
     button.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggle(true); });
     document.body.append(button);
     floatingButton = button;
+    applyLayout(readLayout());
     syncButton();
   }
 
   updateFloatingButton();
   window.addEventListener('pageshow', updateFloatingButton);
+  window.addEventListener('resize', () => { if (!layoutPanel?.isConnected) applyLayout(readLayout()); }, { passive:true });
   document.addEventListener('touchstart', onStart, { capture: true, passive: true });
   document.addEventListener('touchmove', onMove, { capture: true, passive: true });
   document.addEventListener('touchcancel', reset, { capture: true, passive: true });
   document.addEventListener('touchend', onEnd, { capture: true, passive: false });
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('翻译整页 / 恢复原文', () => toggle());
+    GM_registerMenuCommand('翻译按钮设置', openButtonSettings);
     GM_registerMenuCommand('显示 / 隐藏翻译按钮', () => {
       GM_setValue(BUTTON_KEY, GM_getValue(BUTTON_KEY, true) === false);
       updateFloatingButton();
