@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.6
+// @version      1.3.7
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
 // @description  双击空白处或点右下角按钮，切换中文译文和原文。
@@ -60,7 +60,7 @@
   let floatingButton = null;
   const BUTTON_KEY = 'showFloatingTranslateButton';
   const BUTTON_LAYOUT_KEY = 'floatingTranslateButtonLayout';
-  const DEFAULT_LAYOUT = Object.freeze({ size:56, bottom:110 });
+  const DEFAULT_LAYOUT = Object.freeze({ size:56, bottom:110, side:'right' });
   let layoutPanel = null;
 
   function note(text, action, sticky = false) {
@@ -394,7 +394,8 @@
       Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x))) : fallback;
     return {
       size:bounded(value?.size, DEFAULT_LAYOUT.size, 36, 88),
-      bottom:bounded(value?.bottom, DEFAULT_LAYOUT.bottom, 24, 260)
+      bottom:bounded(value?.bottom, DEFAULT_LAYOUT.bottom, 24, 260),
+      side:value?.side === 'left' ? 'left' : 'right'
     };
   }
 
@@ -411,6 +412,8 @@
     style.width = style.height = cfg.size + 'px';
     style.fontSize = Math.max(14, Math.round(cfg.size * .37)) + 'px';
     style.bottom = 'calc(' + visibleBottom + 'px + env(safe-area-inset-bottom))';
+    style.left = cfg.side === 'left' ? 'calc(12px + env(safe-area-inset-left))' : 'auto';
+    style.right = cfg.side === 'right' ? 'calc(12px + env(safe-area-inset-right))' : 'auto';
   }
 
   function openButtonSettings() {
@@ -427,7 +430,7 @@
     title.textContent = '翻译按钮设置';
     panel.append(title);
     const hint = document.createElement('div');
-    hint.textContent = '拖动滑块，右下角会实时预览';
+    hint.textContent = '改变选项或拖动滑块，按钮会实时预览';
     hint.style.cssText = 'margin:6px 0 14px;font-size:13px;opacity:.8;';
     panel.append(hint);
     const sliders = {};
@@ -448,6 +451,24 @@
       sliders[key] = refresh;
       refresh();
     }
+    const sideLabel = document.createElement('label');
+    sideLabel.style.cssText = 'display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:12px;';
+    const sideText = document.createElement('span');
+    sideText.textContent = '按钮靠边';
+    const sideInput = document.createElement('select');
+    sideInput.style.cssText = 'font:inherit;padding:4px 8px;border-radius:7px;background:#374151;color:#fff;border:1px solid #ffffff55;';
+    for (const [value,text] of [['left','靠左'],['right','靠右']]) {
+      const option = document.createElement('option');
+      option.value = value; option.textContent = text; sideInput.append(option);
+    }
+    sliders.side = () => { sideInput.value = draft.side; };
+    sideInput.addEventListener('change', () => {
+      draft = cleanLayout({ ...draft, side:sideInput.value });
+      applyLayout(draft);
+    });
+    sideLabel.append(sideText, sideInput);
+    panel.append(sideLabel);
+    sliders.side();
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:6px;justify-content:space-between;margin-top:14px;';
     const close = (commit) => {
