@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.0
+// @version      1.5.1
 // @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -16,7 +16,36 @@
 (() => {
   'use strict';
 
+  if (location.hostname !== 'x.com' && location.hostname !== 'twitter.com') return;
   if (!window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches) return;
+
+  const domainMarker = ' [摸鱼X域]';
+  function markTitle() {
+    if (!document.title.endsWith(domainMarker)) document.title = (document.title || 'X') + domainMarker;
+  }
+
+  function addWindowControls() {
+    markTitle();
+    new MutationObserver(markTitle).observe(document.head, { childList: true, subtree: true, characterData: true });
+
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.id = 'moyu-x-refresh';
+    refresh.title = '刷新';
+    refresh.setAttribute('aria-label', '刷新');
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    const arrow = document.createElementNS(icon.namespaceURI, 'path');
+    arrow.setAttribute('d', 'M20 5v5h-5m4.8 0a8 8 0 1 0-.7 6');
+    icon.append(arrow);
+    refresh.append(icon);
+    refresh.addEventListener('click', () => location.reload());
+    document.body.append(refresh);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addWindowControls, { once: true });
+  else addWindowControls();
 
   const primary = '[data-testid="primaryColumn"]';
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
@@ -67,6 +96,34 @@
     :is(html, body, main, main *)::-webkit-scrollbar-button { display: none; }
     :is(html, body, main, main *)::-webkit-scrollbar-thumb { background: #353535; border-radius: 5px; }
     :is(html, body, main, main *)::-webkit-scrollbar-thumb:hover { background: #606060; }
+
+    #moyu-x-refresh {
+      position: fixed;
+      right: calc(8% + 2px);
+      bottom: calc(24% - 9px);
+      z-index: 90;
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      color: #f5f5f5;
+      background: #1c1c1c;
+      cursor: pointer;
+    }
+    #moyu-x-refresh:hover { background: #272727; }
+    #moyu-x-refresh:active { background: #303030; }
+    #moyu-x-refresh svg {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
 
     :is(video, ${mediaBox}),
     :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
