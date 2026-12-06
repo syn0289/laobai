@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.3.2
-// @description  首页只显示推荐内容流，照片和视频黑白，视频只在点击后播放。
+// @version      1.4.0
+// @description  专用 X 小窗只显示推荐内容流，收起帖图，黑白视频点播。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/x-small-window.user.js
@@ -18,9 +18,13 @@
 
   const entryMarker = 'moyu-small-window';
   const windowTitleMarker = ' [摸鱼X]';
+  const dedicatedWindowName = 'moyu-x-dedicated-window';
   try {
-    if (location.hash === '#' + entryMarker) sessionStorage.setItem(entryMarker, '1');
-    if (sessionStorage.getItem(entryMarker) !== '1') return;
+    if (location.hash === '#' + entryMarker) {
+      sessionStorage.setItem(entryMarker, '1');
+      window.name = dedicatedWindowName;
+    }
+    if (window.name !== dedicatedWindowName || sessionStorage.getItem(entryMarker) !== '1') return;
   } catch {
     return;
   }
@@ -43,7 +47,12 @@
 
   const primary = '[data-testid="primaryColumn"]';
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
-  const mediaContainers = `${playerSelector}, [data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"]`;
+  const videoAssets = '[src*="/amplify_video_thumb/"], [src*="/ext_tw_video_thumb/"], [src*="/tweet_video_thumb/"], [style*="/amplify_video_thumb/"], [style*="/ext_tw_video_thumb/"], [style*="/tweet_video_thumb/"]';
+  const videoContent = `video, ${playerSelector}, ${videoAssets}, [data-testid="playButton"], [data-testid="videoPlayButton"]`;
+  const photoBox = '[data-testid="tweetPhoto"], a[href*="/status/"][href*="/photo/"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"]';
+  const videoCard = `:is(${photoBox}):has(${videoContent})`;
+  const gallery = '[data-testid="ScrollSnap-SwipeableList"]';
+  const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
 
   GM_addStyle(`
@@ -88,42 +97,18 @@
     :is(html, body, main, main *)::-webkit-scrollbar-thumb { background: #353535; border-radius: 5px; }
     :is(html, body, main, main *)::-webkit-scrollbar-thumb:hover { background: #606060; }
 
-    video,
-    :is(article, ${mediaContainers}) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
-    img:is([src*="pbs.twimg.com/media/"], [srcset*="pbs.twimg.com/media/"],
-      [src*="pbs.twimg.com/card_img/"], [srcset*="pbs.twimg.com/card_img/"]),
-    :is([style*="pbs.twimg.com/media/"], [style*="pbs.twimg.com/card_img/"],
-      [style*="pbs.twimg.com/amplify_video_thumb/"], [style*="pbs.twimg.com/ext_tw_video_thumb/"],
-      [style*="pbs.twimg.com/tweet_video_thumb/"]):empty {
+    :is(${photoBox}):not(:has(${videoContent}), :is(${videoContent}), :is(${playerSelector}) *),
+    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *, :is(${videoAssets}), :is(${playerSelector}) *, ${videoCard} *),
+    :is(article, [role="article"]) [style*="pbs.twimg.com/media/"]:empty:not(:is(${playerSelector}) *, ${videoCard} *),
+    :is(article, [role="article"]) ${gallery}:has(:is(${photoBox})):not(:has(${videoContent}, ${postContent})),
+    :is(article, [role="article"]) div:has(${gallery} :is(${photoBox})):not(:has(${videoContent}, ${postContent})) {
+      display: none !important;
+    }
+
+    video, :is(${playerSelector}) img, ${videoCard} img, :is(${videoAssets}):empty {
       filter: grayscale(1) !important;
     }
-
-    [data-testid="tweetPhoto"] img[data-moyu-photo-loaded] {
-      opacity: 1 !important;
-    }
   `);
-
-  function showLoadedPhoto(image) {
-    if (!(image instanceof HTMLImageElement)) return;
-    image.removeAttribute('data-moyu-photo-loaded');
-    const photo = image.closest('[data-testid="tweetPhoto"]');
-    const source = /^(?:https:)?\/\/pbs\.twimg\.com\/media\/([\w-]+)(?=[.?]|$)/i.exec(image.currentSrc || image.src);
-    if (!photo || !source || !image.complete || image.naturalWidth === 0) return;
-
-    // X may use a transparent img over a background copy of the same photo.
-    // Reveal only that decoded image, preserving the site's crop and overlays.
-    const background = photo.querySelectorAll('[style*="pbs.twimg.com/media/"]');
-    const mediaPath = 'pbs.twimg.com/media/' + source[1];
-    if (Array.from(background).some(layer => layer.style.backgroundImage.includes(mediaPath))) {
-      image.setAttribute('data-moyu-photo-loaded', '');
-    }
-  }
-
-  document.addEventListener('load', event => showLoadedPhoto(event.target), true);
-  document.addEventListener('error', event => {
-    if (event.target instanceof HTMLImageElement) event.target.removeAttribute('data-moyu-photo-loaded');
-  }, true);
-  document.querySelectorAll('[data-testid="tweetPhoto"] img').forEach(showLoadedPhoto);
 
   const recommendationNames = /^(为你推荐|為你推薦|为你|為你|for you|おすすめ|추천)$/i;
   const requestedTabs = new WeakSet();
