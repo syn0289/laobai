@@ -1,0 +1,81 @@
+@media (display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay) {
+    :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
+    main [data-testid="sidebarColumn"],
+    body:has(main [data-testid="primaryColumn"]) :is(
+      [data-testid="GrokDrawer"], [data-testid="DMDrawer"], [data-testid="chat-drawer"]
+    ) {
+      display: none !important;
+    }
+
+    :has(> main [data-testid="primaryColumn"]) > main {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+    }
+
+    main :has([data-testid="primaryColumn"]):not(:has(main)),
+    main [data-testid="primaryColumn"] {
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      flex: 1 1 auto !important;
+    }
+
+    html[data-moyu-home] [data-testid="primaryColumn"] [data-testid="TopNavBar"],
+    html[data-moyu-home] [data-testid="primaryColumn"] > div > div:has(nav [role="tablist"]):not(:has(article, section, [data-testid="cellInnerDiv"], [data-testid^="tweetTextarea_"])),
+    html[data-moyu-home] [data-testid="primaryColumn"] nav:has([role="tablist"]),
+    html[data-moyu-home] [data-testid="primaryColumn"] [data-testid="ScrollSnap-List"][role="tablist"],
+    html[data-moyu-home] [data-testid="primaryColumn"] div:has([data-testid="tweetButtonInline"]):has([data-testid^="tweetTextarea_"]):not(:has(article, section, [data-testid="cellInnerDiv"])):not(article *, [role="dialog"] *) {
+      display: none !important;
+    }
+
+    :is(html, body, main, main *) {
+      scrollbar-width: auto !important;
+      scrollbar-color: auto !important;
+    }
+
+    :is(html, body, main, main *)::-webkit-scrollbar { width: 5px; height: 5px; }
+    :is(html, body, main, main *)::-webkit-scrollbar-track,
+    :is(html, body, main, main *)::-webkit-scrollbar-corner { background: transparent; }
+    :is(html, body, main, main *)::-webkit-scrollbar-button { display: none; }
+    :is(html, body, main, main *)::-webkit-scrollbar-thumb { background: #353535; border-radius: 5px; }
+    :is(html, body, main, main *)::-webkit-scrollbar-thumb:hover { background: #606060; }
+
+    #moyu-x-refresh {
+      position: fixed;
+      right: calc(8% + 2px);
+      bottom: calc(24% - 9px);
+      z-index: 90;
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      color: #f5f5f5;
+      background: #1c1c1c;
+      cursor: pointer;
+    }
+    #moyu-x-refresh:hover { background: #272727; }
+    #moyu-x-refresh:active { background: #303030; }
+    #moyu-x-refresh svg {
+      display: block;
+      width: 32px;
+      height: 32px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      shape-rendering: geometricPrecision;
+    }
+
+    :is(video, [data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]),
+    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
+    :is(article, [role="article"]) :is([style*="pbs.twimg.com/media/"], [src*="/amplify_video_thumb/"], [src*="/ext_tw_video_thumb/"], [src*="/tweet_video_thumb/"], [style*="/amplify_video_thumb/"], [style*="/ext_tw_video_thumb/"], [style*="/tweet_video_thumb/"]):empty,
+    :is(article, [role="article"]) a:is([href*="/photo/"], [href*="/video/"]):has(:is([data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"])):not([data-testid="tweetText"] *),
+    :is(article, [role="article"]) [data-testid="ScrollSnap-SwipeableList"]:has(:is([data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"], video)):not(:has(article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"])),
+    :is(article, [role="article"]) div:has([data-testid="ScrollSnap-SwipeableList"] :is([data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"], video)):not(:has(article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"])) {
+      display: none !important;
+    }
+}

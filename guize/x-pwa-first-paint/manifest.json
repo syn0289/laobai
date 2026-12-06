@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "X PWA 首帧样式",
+  "version": "1.0.0",
+  "description": "在绘制首帧前应用 X PWA 的隐藏样式。",
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "css": ["first-paint.css"],
+      "js": ["home.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

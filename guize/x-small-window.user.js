@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.2
+// @version      1.5.3
 // @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -24,28 +24,48 @@
     if (!document.title.endsWith(domainMarker)) document.title = (document.title || 'X') + domainMarker;
   }
 
-  function addWindowControls() {
+  function watchTitle() {
     markTitle();
     new MutationObserver(markTitle).observe(document.head, { childList: true, subtree: true, characterData: true });
+  }
 
+  function refreshPage() {
+    if (/^\/home\/?$/.test(location.pathname)) {
+      const newPosts = Array.from(document.querySelectorAll(`${primary} button, ${primary} [role="button"]`)).find(button => {
+        if (button.matches(':disabled, [aria-disabled="true"]') || !button.getClientRects().length) return false;
+        const label = (button.getAttribute('aria-label') || button.textContent).trim();
+        return /^(?:显示\s*(?:[\d,]+\+?\s*)?新?帖子|顯示\s*(?:[\d,]+\+?\s*(?:則\s*)?)?(?:則?新)?(?:貼文|帖子)|show\s+(?:[\d,]+\+?\s+)?(?:new\s+)?posts?)$/iu.test(label);
+      });
+      if (newPosts) {
+        newPosts.click();
+        return;
+      }
+    }
+    location.reload();
+  }
+
+  function addWindowControls() {
     const refresh = document.createElement('button');
     refresh.type = 'button';
     refresh.id = 'moyu-x-refresh';
     refresh.title = '刷新';
     refresh.setAttribute('aria-label', '刷新');
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('viewBox', '0 0 28 28');
+    icon.setAttribute('viewBox', '0 0 32 32');
     icon.setAttribute('aria-hidden', 'true');
     const arrow = document.createElementNS(icon.namespaceURI, 'path');
-    arrow.setAttribute('d', 'M22 10a9 9 0 1 0 1 8M22 5v5h-5');
-    icon.append(arrow);
+    arrow.setAttribute('d', 'M25 11a10 10 0 1 0 1 9M25 5v6h-6');
+    const smoothing = document.createElementNS(icon.namespaceURI, 'filter');
+    smoothing.id = 'moyu-refresh-edge';
+    const blur = document.createElementNS(icon.namespaceURI, 'feGaussianBlur');
+    blur.setAttribute('stdDeviation', '.26');
+    smoothing.append(blur);
+    arrow.setAttribute('filter', 'url(#moyu-refresh-edge)');
+    icon.append(smoothing, arrow);
     refresh.append(icon);
-    refresh.addEventListener('click', () => location.reload());
+    refresh.addEventListener('click', refreshPage);
     document.body.append(refresh);
   }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addWindowControls, { once: true });
-  else addWindowControls();
 
   const primary = '[data-testid="primaryColumn"]';
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
@@ -54,6 +74,8 @@
   const gallery = '[data-testid="ScrollSnap-SwipeableList"]';
   const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
+
+  document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
 
   GM_addStyle(`
     :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
@@ -117,11 +139,11 @@
     #moyu-x-refresh:active { background: #303030; }
     #moyu-x-refresh svg {
       display: block;
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       fill: none;
       stroke: currentColor;
-      stroke-width: 2;
+      stroke-width: 2.4;
       stroke-linecap: round;
       stroke-linejoin: round;
       shape-rendering: geometricPrecision;
@@ -136,6 +158,18 @@
       display: none !important;
     }
   `);
+
+  if (document.head) watchTitle();
+  else {
+    const headObserver = new MutationObserver(() => {
+      if (!document.head) return;
+      headObserver.disconnect();
+      watchTitle();
+    });
+    headObserver.observe(document, { childList: true, subtree: true });
+  }
+  if (document.body) addWindowControls();
+  else document.addEventListener('DOMContentLoaded', addWindowControls, { once: true });
 
   const recommendationNames = /^(为你推荐|為你推薦|为你|為你|for you|おすすめ|추천)$/i;
   const requestedTabs = new WeakSet();
