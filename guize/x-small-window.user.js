@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.4
-// @description  X PWA 在时间线隐藏帖图，在帖子详情显示图片，并隐藏视频。
+// @version      1.5.5
+// @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/x-small-window.user.js
@@ -71,20 +71,11 @@
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
   const videoAssets = '[src*="/amplify_video_thumb/"], [src*="/ext_tw_video_thumb/"], [src*="/tweet_video_thumb/"], [style*="/amplify_video_thumb/"], [style*="/ext_tw_video_thumb/"], [style*="/tweet_video_thumb/"]';
   const mediaBox = `[data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], ${playerSelector}`;
-  const videoPreview = `:is(${mediaBox}):has(video, ${playerSelector}, ${videoAssets}, [data-testid="playButton"], [data-testid="videoPlayButton"])`;
   const gallery = '[data-testid="ScrollSnap-SwipeableList"]';
   const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
 
-  function markRoute() {
-    const home = /^\/home\/?$/.test(location.pathname);
-    const post = /^\/(?:i\/web|[^/]+)\/status\/\d+(?:\/|$)/.test(location.pathname);
-    document.documentElement?.toggleAttribute('data-moyu-home', home);
-    document.documentElement?.toggleAttribute('data-moyu-post-detail', post);
-    return home;
-  }
-
-  markRoute();
+  document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
 
   GM_addStyle(`
     :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
@@ -158,15 +149,12 @@
       shape-rendering: geometricPrecision;
     }
 
-    :is(video, ${playerSelector}),
-    html[data-moyu-post-detail] ${videoPreview},
-    html[data-moyu-post-detail] :is(article, [role="article"]) :is(${videoAssets}):empty,
-    html:not([data-moyu-post-detail]) :is(${mediaBox}),
-    html:not([data-moyu-post-detail]) :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
-    html:not([data-moyu-post-detail]) :is(article, [role="article"]) :is([style*="pbs.twimg.com/media/"], ${videoAssets}):empty,
-    html:not([data-moyu-post-detail]) :is(article, [role="article"]) a:is([href*="/photo/"], [href*="/video/"]):has(:is(${mediaBox})):not([data-testid="tweetText"] *),
-    html:not([data-moyu-post-detail]) :is(article, [role="article"]) ${gallery}:has(:is(${mediaBox}, video)):not(:has(${postContent})),
-    html:not([data-moyu-post-detail]) :is(article, [role="article"]) div:has(${gallery} :is(${mediaBox}, video)):not(:has(${postContent})) {
+    :is(video, ${mediaBox}),
+    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
+    :is(article, [role="article"]) :is([style*="pbs.twimg.com/media/"], ${videoAssets}):empty,
+    :is(article, [role="article"]) a:is([href*="/photo/"], [href*="/video/"]):has(:is(${mediaBox})):not([data-testid="tweetText"] *),
+    :is(article, [role="article"]) ${gallery}:has(:is(${mediaBox}, video)):not(:has(${postContent})),
+    :is(article, [role="article"]) div:has(${gallery} :is(${mediaBox}, video)):not(:has(${postContent})) {
       display: none !important;
     }
   `);
@@ -188,7 +176,9 @@
   const timelineObserver = new MutationObserver(syncTimeline);
 
   function syncTimeline() {
-    if (!markRoute()) {
+    const home = /^\/home\/?$/.test(location.pathname);
+    document.documentElement?.toggleAttribute('data-moyu-home', home);
+    if (!home) {
       timelineObserver.disconnect();
       return;
     }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X PWA 首帧样式",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "在绘制首帧前应用 X PWA 的隐藏样式。",
   "content_scripts": [
     {
