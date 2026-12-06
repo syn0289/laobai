@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.4.0
-// @description  专用 X 小窗只显示推荐内容流，收起帖图，黑白视频点播。
+// @version      1.5.0
+// @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/x-small-window.user.js
@@ -16,43 +16,14 @@
 (() => {
   'use strict';
 
-  const entryMarker = 'moyu-small-window';
-  const windowTitleMarker = ' [摸鱼X]';
-  const dedicatedWindowName = 'moyu-x-dedicated-window';
-  try {
-    if (location.hash === '#' + entryMarker) {
-      sessionStorage.setItem(entryMarker, '1');
-      window.name = dedicatedWindowName;
-    }
-    if (window.name !== dedicatedWindowName || sessionStorage.getItem(entryMarker) !== '1') return;
-  } catch {
-    return;
-  }
-
-  function markWindowTitle() {
-    if (!document.title.endsWith(windowTitleMarker)) {
-      document.title = (document.title || 'X') + windowTitleMarker;
-    }
-  }
-
-  function watchTitle() {
-    markWindowTitle();
-    new MutationObserver(markWindowTitle).observe(document.head, {
-      childList: true, subtree: true, characterData: true
-    });
-  }
-
-  if (document.head) watchTitle();
-  else document.addEventListener('DOMContentLoaded', watchTitle, { once: true });
+  if (!window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches) return;
 
   const primary = '[data-testid="primaryColumn"]';
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
   const videoAssets = '[src*="/amplify_video_thumb/"], [src*="/ext_tw_video_thumb/"], [src*="/tweet_video_thumb/"], [style*="/amplify_video_thumb/"], [style*="/ext_tw_video_thumb/"], [style*="/tweet_video_thumb/"]';
-  const videoContent = `video, ${playerSelector}, ${videoAssets}, [data-testid="playButton"], [data-testid="videoPlayButton"]`;
-  const photoBox = '[data-testid="tweetPhoto"], a[href*="/status/"][href*="/photo/"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"]';
-  const videoCard = `:is(${photoBox}):has(${videoContent})`;
+  const mediaBox = `[data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], ${playerSelector}`;
   const gallery = '[data-testid="ScrollSnap-SwipeableList"]';
-  const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
+  const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
 
   GM_addStyle(`
@@ -97,16 +68,13 @@
     :is(html, body, main, main *)::-webkit-scrollbar-thumb { background: #353535; border-radius: 5px; }
     :is(html, body, main, main *)::-webkit-scrollbar-thumb:hover { background: #606060; }
 
-    :is(${photoBox}):not(:has(${videoContent}), :is(${videoContent}), :is(${playerSelector}) *),
-    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *, :is(${videoAssets}), :is(${playerSelector}) *, ${videoCard} *),
-    :is(article, [role="article"]) [style*="pbs.twimg.com/media/"]:empty:not(:is(${playerSelector}) *, ${videoCard} *),
-    :is(article, [role="article"]) ${gallery}:has(:is(${photoBox})):not(:has(${videoContent}, ${postContent})),
-    :is(article, [role="article"]) div:has(${gallery} :is(${photoBox})):not(:has(${videoContent}, ${postContent})) {
+    :is(video, ${mediaBox}),
+    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
+    :is(article, [role="article"]) :is([style*="pbs.twimg.com/media/"], ${videoAssets}):empty,
+    :is(article, [role="article"]) a:is([href*="/photo/"], [href*="/video/"]):has(:is(${mediaBox})):not([data-testid="tweetText"] *),
+    :is(article, [role="article"]) ${gallery}:has(:is(${mediaBox}, video)):not(:has(${postContent})),
+    :is(article, [role="article"]) div:has(${gallery} :is(${mediaBox}, video)):not(:has(${postContent})) {
       display: none !important;
-    }
-
-    video, :is(${playerSelector}) img, ${videoCard} img, :is(${videoAssets}):empty {
-      filter: grayscale(1) !important;
     }
   `);
 
@@ -147,54 +115,22 @@
   window.addEventListener('popstate', watchTimeline);
   watchTimeline();
 
-  const controls = 'button, [role="button"], input, [role="slider"], a[href]';
-  const playButton = '[data-testid="playButton"], [data-testid="videoPlayButton"], [aria-label="Play" i], [aria-label="播放"]';
-  const intent = new WeakMap();
-  const playing = new WeakSet();
   const media = unsafeWindow.HTMLMediaElement.prototype;
   const nativePlay = media.play;
   const nativePause = media.pause;
 
-  function registerClick(event) {
-    if (!event.isTrusted || !(event.target instanceof Element)) return;
-    const target = event.target;
-    const player = target.closest(playerSelector);
-    if (!player && !(target instanceof HTMLVideoElement)) return;
-    if (target.closest(controls) && !target.closest(playButton)) return;
-
-    const deadline = performance.now() + 1000;
-    const video = target instanceof HTMLVideoElement ? target : player?.querySelector('video');
-    if (video) intent.set(video, deadline);
-    if (player) intent.set(player, deadline);
-  }
-
-  function allowPlayback(video) {
-    if (playing.has(video)) return true;
-    const player = video.closest(playerSelector);
-    const deadline = Math.max(intent.get(video) || 0, intent.get(player) || 0);
-    if (deadline <= performance.now()) return false;
-
-    intent.delete(video);
-    intent.delete(player);
-    playing.add(video);
-    return true;
-  }
-
   media.play = function play() {
-    if (this instanceof unsafeWindow.HTMLVideoElement && !allowPlayback(this)) {
-      return unsafeWindow.Promise.reject(new unsafeWindow.DOMException('点击视频后才能播放。', 'NotAllowedError'));
+    if (this instanceof unsafeWindow.HTMLVideoElement) {
+      return unsafeWindow.Promise.reject(new unsafeWindow.DOMException('X 小窗已关闭视频播放。', 'NotAllowedError'));
     }
     return nativePlay.call(this);
   };
 
-  window.addEventListener('click', registerClick, true);
   window.addEventListener('play', event => {
     const video = event.target;
-    if (video instanceof HTMLVideoElement && !allowPlayback(video)) nativePause.call(video);
+    if (video instanceof HTMLVideoElement) nativePause.call(video);
   }, true);
-  for (const type of ['pause', 'ended', 'emptied']) {
-    window.addEventListener(type, event => {
-      if (event.target instanceof HTMLVideoElement) playing.delete(event.target);
-    }, true);
-  }
+  document.querySelectorAll('video').forEach(video => {
+    if (!video.paused) nativePause.call(video);
+  });
 })();
