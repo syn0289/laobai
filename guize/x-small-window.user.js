@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.1
+// @version      1.5.2
 // @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -34,10 +34,10 @@
     refresh.title = '刷新';
     refresh.setAttribute('aria-label', '刷新');
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('viewBox', '0 0 28 28');
     icon.setAttribute('aria-hidden', 'true');
     const arrow = document.createElementNS(icon.namespaceURI, 'path');
-    arrow.setAttribute('d', 'M20 5v5h-5m4.8 0a8 8 0 1 0-.7 6');
+    arrow.setAttribute('d', 'M22 10a9 9 0 1 0 1 8M22 5v5h-5');
     icon.append(arrow);
     refresh.append(icon);
     refresh.addEventListener('click', () => location.reload());
@@ -116,13 +116,15 @@
     #moyu-x-refresh:hover { background: #272727; }
     #moyu-x-refresh:active { background: #303030; }
     #moyu-x-refresh svg {
+      display: block;
       width: 28px;
       height: 28px;
       fill: none;
       stroke: currentColor;
-      stroke-width: 1.8;
+      stroke-width: 2;
       stroke-linecap: round;
       stroke-linejoin: round;
+      shape-rendering: geometricPrecision;
     }
 
     :is(video, ${mediaBox}),
