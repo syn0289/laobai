@@ -4,7 +4,7 @@
 
 | 名称 | 用途 | 安装 |
 | --- | --- | --- |
-| Google 搜索：不再提示打开 App | 自动点选 Google 搜索弹窗里的「继续用 Safari」，不改搜索结果 | [篡改猴安装](https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-safari-no-app-prompt.user.js) |
+| Google 搜索：不再提示打开 App | 屏蔽 Google 搜索网页的 App 推广弹层，不点击任何按钮，也不改搜索结果 | [篡改猴安装](https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-safari-no-app-prompt.user.js) |
 | 双击空白处 · Google 网页双语翻译 | 双击空白处切换译文与原文 | [篡改猴安装](https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-double-tap-chinese-only.user.js) |
 | X 页面调整 | X PWA 页面调整，由篡改猴运行 | [篡改猴安装](https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js) |
 | X PWA 首帧样式 | 含 manifest.json 的独立浏览器扩展，不是篡改猴脚本 | [扩展目录](x-pwa-first-paint/) |
@@ -19,5 +19,5 @@
 
 ## Safari 谷歌弹窗
 
-篡改猴须有权在 Google 网站运行。脚本匹配网页内的 Google App 推广弹层，
+篡改猴须有权在 Google 网站运行。脚本在绘制前屏蔽识别到的 Google App 推广弹层，
 不控制 Safari 自己显示的系统横幅或对话框，也不修改其他网站。
