@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.5
+// @version      1.5.6
 // @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
-// @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/x-small-window.user.js
-// @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/x-small-window.user.js
+// @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
+// @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
 // @run-at       document-start
 // @grant        GM_addStyle
 // @grant        unsafeWindow

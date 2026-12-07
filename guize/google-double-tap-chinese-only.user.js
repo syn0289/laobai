@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.8
-// @updateURL    https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
-// @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/refs/heads/main/guize/google-double-tap-chinese-only.user.js
+// @version      1.3.9
+// @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-double-tap-chinese-only.user.js
+// @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-double-tap-chinese-only.user.js
 // @description  双击空白处或点右下角按钮，切换中文译文和原文。
 // @match        http://*/*
 // @match        https://*/*
