@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.2
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，以黑白显示帖图，保留原尺寸。
+// @version      1.6.3
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -94,7 +94,6 @@
 
   const primary = '[data-testid="primaryColumn"]';
   const post = 'article, [role="article"]';
-  const photoAttachment = ':is([data-testid="tweetPhoto"], a:is([href^="/"], [href^="https://x.com/"], [href^="https://twitter.com/"])[href*="/status/"][href*="/photo/"]:not([data-testid="tweetText"] *))';
   // Shared carousel/player wrappers can exist on photo-only posts.
   // Require a concrete video source or a known X video thumbnail.
   const thumbnailPaths = ['/amplify_video_thumb/', '/ext_tw_video_thumb/', '/tweet_video_thumb/'];
@@ -186,13 +185,6 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       shape-rendering: geometricPrecision;
-    }
-
-    /* Match the photo attachment itself even when X uses layered or deferred images. */
-    ${primary} :is(${post}) ${photoAttachment},
-    ${primary} :is(${post}) img:is([src*="pbs.twimg.com/media/"], [srcset*="pbs.twimg.com/media/"], [data-src*="pbs.twimg.com/media/"]):not(${photoAttachment} *),
-    ${primary} :is(${post}) :is(div, span)[style*="background"][style*="pbs.twimg.com/media/"]:not(${photoAttachment} *) {
-      filter: grayscale(100%) !important;
     }
 
     /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
