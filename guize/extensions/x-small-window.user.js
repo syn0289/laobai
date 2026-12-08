@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.8
+// @version      1.5.9
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留纯图片和纯文字帖。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -75,7 +75,10 @@
     ['src', 'srcset', 'poster', 'style'].map(attribute => `[${attribute}*="${path}"]`)
   );
   const videoEvidence = `:is(video[src]:not([src=""]), video > source[src]:not([src=""]), ${thumbnailSelector.join(', ')})`;
-  const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
+  // X reuses navigation and scroll-snap components in posts and carousels.
+  const outsideFeed = ':not(article *, [role="article"] *, [data-testid="cellInnerDiv"] *, [role="dialog"] *)';
+  const noPostContents = ':not(:has(article, [role="article"], [data-testid="cellInnerDiv"]))';
+  const homeTabs = `${primary} :is(nav [role="tablist"], [data-testid="ScrollSnap-List"][role="tablist"])${outsideFeed}${noPostContents}`;
 
   document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
 
@@ -101,11 +104,11 @@
       flex: 1 1 auto !important;
     }
 
-    html[data-moyu-home] ${primary} [data-testid="TopNavBar"],
-    html[data-moyu-home] ${primary} > div > div:has(nav [role="tablist"]):not(:has(article, section, [data-testid="cellInnerDiv"], [data-testid^="tweetTextarea_"])),
-    html[data-moyu-home] ${primary} nav:has([role="tablist"]),
-    html[data-moyu-home] ${primary} [data-testid="ScrollSnap-List"][role="tablist"],
-    html[data-moyu-home] ${primary} div:has([data-testid="tweetButtonInline"]):has([data-testid^="tweetTextarea_"]):not(:has(article, section, [data-testid="cellInnerDiv"])):not(article *, [role="dialog"] *) {
+    html[data-moyu-home] ${primary} [data-testid="TopNavBar"]${outsideFeed}${noPostContents},
+    html[data-moyu-home] ${primary} > div > div:has(nav [role="tablist"]):not(:has(section, [data-testid^="tweetTextarea_"]))${outsideFeed}${noPostContents},
+    html[data-moyu-home] ${primary} nav:has([role="tablist"])${outsideFeed}${noPostContents},
+    html[data-moyu-home] ${primary} [data-testid="ScrollSnap-List"][role="tablist"]${outsideFeed}${noPostContents},
+    html[data-moyu-home] ${primary} div:has([data-testid="tweetButtonInline"]):has([data-testid^="tweetTextarea_"]):not(:has(section))${outsideFeed}${noPostContents} {
       display: none !important;
     }
 
