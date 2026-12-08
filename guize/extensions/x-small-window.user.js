@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.6
-// @description  X PWA 只显示推荐内容流，隐藏帖图和视频，保留正文和链接。
+// @version      1.5.7
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留纯图片和纯文字帖。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -68,11 +68,15 @@
   }
 
   const primary = '[data-testid="primaryColumn"]';
+  const post = 'article, [role="article"]';
   const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
-  const videoAssets = '[src*="/amplify_video_thumb/"], [src*="/ext_tw_video_thumb/"], [src*="/tweet_video_thumb/"], [style*="/amplify_video_thumb/"], [style*="/ext_tw_video_thumb/"], [style*="/tweet_video_thumb/"]';
-  const mediaBox = `[data-testid="tweetPhoto"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"], ${playerSelector}`;
-  const gallery = '[data-testid="ScrollSnap-SwipeableList"]';
-  const postContent = 'article, [role="article"], a[href*="/status/"]:not([href*="/photo/"], [href*="/video/"]), [data-testid="tweetText"], [data-testid="User-Name"], [data-testid="reply"], [data-testid="retweet"], [data-testid="like"], [data-testid="card.wrapper"], [data-testid="nestedQuotePreview"]';
+  const thumbnailPaths = ['/amplify_video_thumb/', '/ext_tw_video_thumb/', '/tweet_video_thumb/'];
+  const thumbnailSelector = thumbnailPaths.flatMap(path =>
+    ['src', 'srcset', 'poster', 'style'].map(attribute => `[${attribute}*="${path}"]`)
+  );
+  const videoEvidence = `:is(video, ${playerSelector}, ${thumbnailSelector.join(', ')},
+    a:is([href^="/"], [href^="https://x.com/"], [href^="https://twitter.com/"])[href*="/status/"][href*="/video/"]:not([data-testid="tweetText"] *)
+  )`;
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
 
   document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
@@ -149,12 +153,11 @@
       shape-rendering: geometricPrecision;
     }
 
-    :is(video, ${mediaBox}),
-    :is(article, [role="article"]) img:not([src*="/profile_images/"], [src*="/emoji/"], [src*="/hashflags/"], [data-testid^="UserAvatar"] *),
-    :is(article, [role="article"]) :is([style*="pbs.twimg.com/media/"], ${videoAssets}):empty,
-    :is(article, [role="article"]) a:is([href*="/photo/"], [href*="/video/"]):has(:is(${mediaBox})):not([data-testid="tweetText"] *),
-    :is(article, [role="article"]) ${gallery}:has(:is(${mediaBox}, video)):not(:has(${postContent})),
-    :is(article, [role="article"]) div:has(${gallery} :is(${mediaBox}, video)):not(:has(${postContent})) {
+    /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
+       :has() also matches when X mounts the media after inserting the post. */
+    ${primary} [data-testid="cellInnerDiv"]:has(:is(${post}) ${videoEvidence}),
+    ${primary} :is(${post}):has(${videoEvidence}),
+    :is(video, ${playerSelector}) {
       display: none !important;
     }
   `);
