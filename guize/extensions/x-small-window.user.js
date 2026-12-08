@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.9
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留纯图片和纯文字帖。
+// @version      1.6.0
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，以黑白显示帖图，保留原尺寸。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -152,6 +152,12 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       shape-rendering: geometricPrecision;
+    }
+
+    /* Desaturate only X post photos, keeping native sizing and lazy loading. */
+    ${primary} :is(${post}) img:is([src^="https://pbs.twimg.com/media/"], [srcset*="https://pbs.twimg.com/media/"]),
+    ${primary} :is(${post}) :is(div, span):empty[style*="background-image"][style*="pbs.twimg.com/media/"] {
+      filter: grayscale(100%);
     }
 
     /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
