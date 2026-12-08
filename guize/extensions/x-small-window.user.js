@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.5.7
+// @version      1.5.8
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留纯图片和纯文字帖。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -9,7 +9,6 @@
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
 // @run-at       document-start
 // @grant        GM_addStyle
-// @grant        unsafeWindow
 // @noframes
 // ==/UserScript==
 
@@ -69,14 +68,13 @@
 
   const primary = '[data-testid="primaryColumn"]';
   const post = 'article, [role="article"]';
-  const playerSelector = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="videoAttachment"]';
+  // Shared carousel/player wrappers can exist on photo-only posts.
+  // Require a concrete video source or a known X video thumbnail.
   const thumbnailPaths = ['/amplify_video_thumb/', '/ext_tw_video_thumb/', '/tweet_video_thumb/'];
   const thumbnailSelector = thumbnailPaths.flatMap(path =>
     ['src', 'srcset', 'poster', 'style'].map(attribute => `[${attribute}*="${path}"]`)
   );
-  const videoEvidence = `:is(video, ${playerSelector}, ${thumbnailSelector.join(', ')},
-    a:is([href^="/"], [href^="https://x.com/"], [href^="https://twitter.com/"])[href*="/status/"][href*="/video/"]:not([data-testid="tweetText"] *)
-  )`;
+  const videoEvidence = `:is(video[src]:not([src=""]), video > source[src]:not([src=""]), ${thumbnailSelector.join(', ')})`;
   const homeTabs = `${primary} nav [role="tablist"], ${primary} [data-testid="ScrollSnap-List"][role="tablist"]`;
 
   document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
@@ -156,8 +154,7 @@
     /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
        :has() also matches when X mounts the media after inserting the post. */
     ${primary} [data-testid="cellInnerDiv"]:has(:is(${post}) ${videoEvidence}),
-    ${primary} :is(${post}):has(${videoEvidence}),
-    :is(video, ${playerSelector}) {
+    ${primary} :is(${post}):has(${videoEvidence}) {
       display: none !important;
     }
   `);
@@ -211,22 +208,11 @@
   window.addEventListener('popstate', watchTimeline);
   watchTimeline();
 
-  const media = unsafeWindow.HTMLMediaElement.prototype;
-  const nativePlay = media.play;
-  const nativePause = media.pause;
-
-  media.play = function play() {
-    if (this instanceof unsafeWindow.HTMLVideoElement) {
-      return unsafeWindow.Promise.reject(new unsafeWindow.DOMException('X 小窗已关闭视频播放。', 'NotAllowedError'));
-    }
-    return nativePlay.call(this);
-  };
-
+  // Do not alter browser-wide playback; only stop video inside a filtered post.
   window.addEventListener('play', event => {
     const video = event.target;
-    if (video instanceof HTMLVideoElement) nativePause.call(video);
+    if (!(video instanceof HTMLVideoElement)) return;
+    const article = video.closest(post);
+    if (article?.closest(primary) && article.querySelector(videoEvidence)) video.pause();
   }, true);
-  document.querySelectorAll('video').forEach(video => {
-    if (!video.paused) nativePause.call(video);
-  });
 })();
