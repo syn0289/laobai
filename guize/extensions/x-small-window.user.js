@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.1
+// @version      1.6.2
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，以黑白显示帖图，保留原尺寸。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -17,6 +17,32 @@
 
   if (location.hostname !== 'x.com' && location.hostname !== 'twitter.com') return;
   if (!window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches) return;
+
+  const refreshKey = 'moyu-x-reload';
+  const refreshReady = 'data-moyu-reload-ready';
+  const homePath = /^\/home\/?$/;
+
+  function reloadFromButton() {
+    try {
+      const color = getComputedStyle(document.body).backgroundColor;
+      sessionStorage.setItem(refreshKey, JSON.stringify({ time: Date.now(), color }));
+    } catch {}
+    location.reload();
+  }
+
+  function readRefresh() {
+    try {
+      const marker = JSON.parse(sessionStorage.getItem(refreshKey) || 'null');
+      sessionStorage.removeItem(refreshKey);
+      if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return null;
+      const age = Date.now() - marker?.time;
+      if (!(age >= 0 && age < 15000)) return null;
+      const color = /^rgb\(\d+, \d+, \d+\)$/.test(marker.color) ? marker.color : '#000';
+      return color;
+    } catch { return null; }
+  }
+
+  const refreshColor = readRefresh();
 
   const domainMarker = ' [摸鱼X域]';
   function markTitle() {
@@ -40,7 +66,7 @@
         return;
       }
     }
-    location.reload();
+    reloadFromButton();
   }
 
   function addWindowControls() {
@@ -81,9 +107,16 @@
   const noPostContents = ':not(:has(article, [role="article"], [data-testid="cellInnerDiv"]))';
   const homeTabs = `${primary} :is(nav [role="tablist"], [data-testid="ScrollSnap-List"][role="tablist"])${outsideFeed}${noPostContents}`;
 
-  document.documentElement?.toggleAttribute('data-moyu-home', /^\/home\/?$/.test(location.pathname));
+  document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
 
   GM_addStyle(`
+    ${refreshColor ? `
+      @keyframes moyu-refresh-reveal { from { opacity: 0; } to { opacity: 1; } }
+      html:not([${refreshReady}]) { background-color: ${refreshColor} !important; }
+      html:not([${refreshReady}]) body {
+        animation: moyu-refresh-reveal 900ms steps(1, end) both !important;
+      }
+    ` : ''}
     :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
     main [data-testid="sidebarColumn"],
     body:has(main [data-testid="primaryColumn"]) :is(
@@ -169,6 +202,25 @@
       display: none !important;
     }
   `);
+
+  if (refreshColor) {
+    let readyQueued = false;
+    const refreshObserver = new MutationObserver(revealWhenReady);
+    function reveal() {
+      refreshObserver.disconnect();
+      document.documentElement?.setAttribute(refreshReady, '');
+    }
+    function revealWhenReady() {
+      document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
+      if (readyQueued || !document.body || !document.querySelector(`main ${primary}`)) return;
+      readyQueued = true;
+      refreshObserver.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(reveal));
+    }
+    refreshObserver.observe(document, { childList: true, subtree: true });
+    setTimeout(reveal, 900);
+    revealWhenReady();
+  }
 
   if (document.head) watchTitle();
   else {
