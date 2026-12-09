@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.3
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸。
+// @version      1.6.4
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，提供刷新和返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -69,6 +69,17 @@
     reloadFromButton();
   }
 
+  function backToTop() {
+    const pageScroller = document.scrollingElement;
+    // X usually scrolls the document; also support a wrapping timeline scroller.
+    for (let element = document.querySelector(`main ${primary}`); element && element !== document.body && element !== pageScroller; element = element.parentElement) {
+      if (element.scrollTop > 0 && /^(auto|scroll|overlay)$/.test(getComputedStyle(element).overflowY)) {
+        element.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   function addWindowControls() {
     const refresh = document.createElement('button');
     refresh.type = 'button';
@@ -89,7 +100,21 @@
     icon.append(smoothing, arrow);
     refresh.append(icon);
     refresh.addEventListener('click', refreshPage);
-    document.body.append(refresh);
+    const top = document.createElement('button');
+    top.type = 'button';
+    top.id = 'moyu-x-top';
+    top.title = '返回顶部';
+    top.setAttribute('aria-label', '返回顶部');
+    const topIcon = document.createElementNS(icon.namespaceURI, 'svg');
+    topIcon.setAttribute('viewBox', '0 0 32 32');
+    topIcon.setAttribute('aria-hidden', 'true');
+    const topArrow = document.createElementNS(icon.namespaceURI, 'path');
+    topArrow.setAttribute('d', 'M8 7h16M16 25V12m-6 6 6-6 6 6');
+    topIcon.append(topArrow);
+    top.append(topIcon);
+    top.addEventListener('click', backToTop);
+
+    document.body.append(refresh, top);
   }
 
   const primary = '[data-testid="primaryColumn"]';
@@ -157,7 +182,7 @@
     :is(html, body, main, main *)::-webkit-scrollbar-thumb { background: #353535; border-radius: 5px; }
     :is(html, body, main, main *)::-webkit-scrollbar-thumb:hover { background: #606060; }
 
-    #moyu-x-refresh {
+    :is(#moyu-x-refresh, #moyu-x-top) {
       position: fixed;
       right: calc(8% + 2px);
       bottom: calc(24% - 9px);
@@ -173,9 +198,10 @@
       background: #1c1c1c;
       cursor: pointer;
     }
-    #moyu-x-refresh:hover { background: #272727; }
-    #moyu-x-refresh:active { background: #303030; }
-    #moyu-x-refresh svg {
+    #moyu-x-top { bottom: calc(24% + 57px); }
+    :is(#moyu-x-refresh, #moyu-x-top):hover { background: #272727; }
+    :is(#moyu-x-refresh, #moyu-x-top):active { background: #303030; }
+    :is(#moyu-x-refresh, #moyu-x-top) svg {
       display: block;
       width: 32px;
       height: 32px;
