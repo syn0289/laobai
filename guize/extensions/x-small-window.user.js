@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.4
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，提供刷新和返回顶部。
+// @version      1.6.5
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，刷新回顶并优先显示未读推荐，支持返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -54,18 +54,27 @@
     new MutationObserver(markTitle).observe(document.head, { childList: true, subtree: true, characterData: true });
   }
 
+  let refreshing = false;
   function refreshPage() {
-    if (/^\/home\/?$/.test(location.pathname)) {
-      const newPosts = Array.from(document.querySelectorAll(`${primary} button, ${primary} [role="button"]`)).find(button => {
-        if (button.matches(':disabled, [aria-disabled="true"]') || !button.getClientRects().length) return false;
-        const label = (button.getAttribute('aria-label') || button.textContent).trim();
-        return /^(?:显示\s*(?:[\d,]+\+?\s*)?新?帖子|顯示\s*(?:[\d,]+\+?\s*(?:則\s*)?)?(?:則?新)?(?:貼文|帖子)|show\s+(?:[\d,]+\+?\s+)?(?:new\s+)?posts?)$/iu.test(label);
-      });
-      if (newPosts) {
-        newPosts.click();
-        return;
-      }
+    if (refreshing) return;
+    if (!homePath.test(location.pathname)) return reloadFromButton();
+
+    // Save the visible posts before X replaces or recycles the timeline.
+    rememberVisible();
+    saveSeen();
+    refreshing = true;
+    const newPosts = Array.from(document.querySelectorAll(`${primary} button, ${primary} [role="button"]`)).find(button => {
+      if (button.closest('article, [role="article"], [role="dialog"]') ||
+          button.matches(':disabled, [aria-disabled="true"]') || !button.getClientRects().length) return false;
+      const label = (button.getAttribute('aria-label') || button.textContent).trim();
+      return /^(?:[显顯]示\s*(?:[\d,]+\+?\s*(?:条|條|个|個|則)?\s*)?新?(?:帖子|貼文|推文)|show\s+(?:[\d,]+\+?\s+)?(?:new\s+)?posts?)$/iu.test(label);
+    });
+    if (newPosts) {
+      newPosts.click();
+      startRefresh();
+      return;
     }
+    backToTop();
     reloadFromButton();
   }
 
@@ -130,6 +139,144 @@
   const outsideFeed = ':not(article *, [role="article"] *, [data-testid="cellInnerDiv"] *, [role="dialog"] *)';
   const noPostContents = ':not(:has(article, [role="article"], [data-testid="cellInnerDiv"]))';
   const homeTabs = `${primary} :is(nav [role="tablist"], [data-testid="ScrollSnap-List"][role="tablist"])${outsideFeed}${noPostContents}`;
+
+  const seenKey = 'moyu-x-seen-v1';
+  const seen = new Set();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(seenKey) || '[]');
+    if (Array.isArray(saved)) {
+      for (const id of saved.slice(-600)) if (typeof id === 'string' && /^\d+$/.test(id)) seen.add(id);
+    }
+  } catch {}
+
+  function saveSeen() {
+    try { sessionStorage.setItem(seenKey, JSON.stringify([...seen])); } catch {}
+  }
+  function remember(id) {
+    seen.delete(id);
+    seen.add(id);
+    if (seen.size > 600) seen.delete(seen.values().next().value);
+  }
+
+  const cellSelector = '[data-testid="cellInnerDiv"]';
+  const tracked = new Map();
+  const skipped = new Set();
+  let previous = null;
+  let stopRefresh;
+  const visibility = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting, intersectionRect } of entries) {
+      const id = tracked.get(target);
+      if (id && isIntersecting && intersectionRect.height >= 24 && !document.hidden) remember(id);
+    }
+  }, { threshold: [0, 0.1, 0.5] });
+
+  function rememberVisible() {
+    if (document.hidden) return;
+    for (const [article, id] of tracked) {
+      const rect = article.getBoundingClientRect();
+      if (Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top) >= 24) remember(id);
+    }
+  }
+
+  // X virtualizes cells. Never move them, and clear stale flags on reuse.
+  function syncPosts() {
+    const current = new Map();
+    const rows = [];
+    if (homePath.test(location.pathname)) {
+      for (const cell of document.querySelectorAll(`main ${primary} ${cellSelector}`)) {
+        const article = cell.querySelector(post);
+        const link = article?.querySelector('a[href*="/status/"] time')?.closest('a');
+        const id = link?.pathname.match(/\/status\/(\d+)/)?.[1];
+        if (!id || article.closest('[role="dialog"]') || article.querySelector(videoEvidence)) {
+          cell.removeAttribute('data-moyu-skip');
+          continue;
+        }
+        current.set(article, id);
+        rows.push({ cell, id });
+      }
+    }
+    // Keep one real post if the entire loaded batch consists of repeats.
+    // Bound the number of collapsed IDs so X cannot load endlessly.
+    const keep = rows.length && rows.every(row => skipped.has(row.id) || previous?.has(row.id))
+      ? rows.findLast(row => !skipped.has(row.id)) || rows.at(-1) : null;
+    for (const row of rows) {
+      if (previous?.has(row.id) && row !== keep && skipped.size < 16) skipped.add(row.id);
+      row.cell.toggleAttribute('data-moyu-skip', row !== keep && skipped.has(row.id));
+    }
+    for (const article of tracked.keys()) {
+      if (!current.has(article)) {
+        visibility.unobserve(article);
+        tracked.delete(article);
+      }
+    }
+    for (const [article, id] of current) {
+      if (tracked.get(article) === id) continue;
+      visibility.unobserve(article);
+      tracked.set(article, id);
+      visibility.observe(article);
+    }
+  }
+
+  function startRefresh() {
+    stopRefresh?.();
+    refreshing = true;
+    previous = new Set(seen);
+    skipped.clear();
+    const controller = new AbortController();
+    const options = { capture: true, passive: true, signal: controller.signal };
+    const restore = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    document.documentElement?.setAttribute('data-moyu-settling', '');
+    const timeout = setTimeout(finish, 2500);
+    function finish() {
+      clearTimeout(timeout);
+      controller.abort();
+      history.scrollRestoration = restore;
+      document.documentElement?.removeAttribute('data-moyu-settling');
+      previous = null;
+      refreshing = false;
+      stopRefresh = null;
+    }
+    stopRefresh = finish;
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'pagehide']) {
+      window.addEventListener(type, finish, options);
+    }
+    window.addEventListener('scroll', event => {
+      if (!homePath.test(location.pathname)) return finish();
+      if (event.target === document || event.target.contains?.(document.querySelector(`main ${primary}`))) backToTop();
+    }, options);
+    backToTop();
+    syncPosts();
+  }
+
+  let observedColumn;
+  const postObserver = new MutationObserver(records => {
+    if (records.some(r => r.type === 'attributes' ? r.target.matches('a:has(time)') : [...r.addedNodes, ...r.removedNodes].some(n =>
+      n.nodeType === 1 && (n.matches('article, [role="article"], [data-testid="cellInnerDiv"], time') ||
+        n.querySelector('article, [role="article"], time'))))) syncPosts();
+  });
+  const columnObserver = new MutationObserver(() => {
+    if (!observedColumn?.isConnected && homePath.test(location.pathname)) connectColumn();
+  });
+  function connectColumn() {
+    const column = homePath.test(location.pathname) && document.querySelector(`main ${primary}`);
+    if (column === observedColumn) return;
+    if (observedColumn) {
+      for (const cell of observedColumn.querySelectorAll('[data-moyu-skip]')) cell.removeAttribute('data-moyu-skip');
+    }
+    postObserver.disconnect();
+    observedColumn = column;
+    if (column) postObserver.observe(column, { subtree: true, childList: true, attributes: true, attributeFilter: ['href'] });
+    syncPosts();
+  }
+  columnObserver.observe(document, { childList: true, subtree: true });
+  window.addEventListener('pagehide', saveSeen);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) refreshing = false;
+  });
+  document.addEventListener('visibilitychange', rememberVisible);
+  if (refreshColor && homePath.test(location.pathname)) startRefresh();
+  connectColumn();
 
   document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
 
@@ -213,6 +360,12 @@
       shape-rendering: geometricPrecision;
     }
 
+    html[data-moyu-settling], html[data-moyu-settling] body, html[data-moyu-settling] main {
+      overflow-anchor: none !important;
+      scroll-behavior: auto !important;
+    }
+    html[data-moyu-home] ${primary} [data-moyu-skip] { display: none !important; }
+
     /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
        :has() also matches when X mounts the media after inserting the post. */
     ${primary} [data-testid="cellInnerDiv"]:has(:is(${post}) ${videoEvidence}),
@@ -231,6 +384,7 @@
     function revealWhenReady() {
       document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
       if (readyQueued || !document.body || !document.querySelector(`main ${primary}`)) return;
+      if (homePath.test(location.pathname) && !document.querySelector(`main ${primary} article time`)) return;
       readyQueued = true;
       refreshObserver.disconnect();
       requestAnimationFrame(() => requestAnimationFrame(reveal));
@@ -260,6 +414,7 @@
     const home = /^\/home\/?$/.test(location.pathname);
     document.documentElement?.toggleAttribute('data-moyu-home', home);
     if (!home) {
+      skipped.clear();
       timelineObserver.disconnect();
       return;
     }
@@ -280,6 +435,8 @@
   }
 
   function watchTimeline() {
+    if (!homePath.test(location.pathname)) stopRefresh?.();
+    connectColumn();
     timelineObserver.observe(document, { childList: true, subtree: true, characterData: true,
       attributes: true, attributeFilter: ['aria-selected', 'aria-label'] });
     syncTimeline();
