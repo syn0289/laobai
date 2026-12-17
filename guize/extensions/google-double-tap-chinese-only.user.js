@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         双击空白处 · Google 网页双语翻译（免绑卡版）
 // @namespace    local.safari.blanktap.translate.apps-script
-// @version      1.3.9
+// @version      1.4.0
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-double-tap-chinese-only.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/google-double-tap-chinese-only.user.js
-// @description  双击空白处或点右下角按钮，切换中文译文和原文。
+// @description  双击空白处翻正文；从翻译菜单补翻网页按钮、菜单和表单标签。
 // @match        http://*/*
 // @match        https://*/*
 // @exclude      https://translate.google.com/*
@@ -24,7 +24,7 @@
 (() => {
   'use strict';
 
-  // 双击后才向 Google 发送正文文本。不发送网页地址，不在磁盘保存原文。
+  // 手动触发后才向 Google 发送选中的正文或界面文字。不发送网页地址，不在磁盘保存原文。
   const KEY_NAME = 'privateGoogleTranslationService';
   const validUrl = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{15,}\/exec$/;
   const validSecret = /^[a-f0-9]{64}$/i;
@@ -46,6 +46,8 @@
   const mark = 'data-bt-own';
   const cache = new Map();
   const rendered = new Set();
+  let uiChanges = 0;
+  let activeMode = 'body';
   const originals = [];
   let active = false;
   let busy = false;
@@ -239,6 +241,59 @@
     cache.set(text, result);
   }
 
+  // 界面模式只改文字，不重建按钮、链接或表单控件。不读取输入内容。
+  function interfaceBlocks() {
+    const root = document.body;
+    if (!root) return [];
+    const ignore = 'script,style,noscript,svg,canvas,pre,code,[contenteditable],[translate="no"],.notranslate,[hidden],[aria-hidden="true"],[' + mark + ']';
+    const selector = 'button,a[href],label,legend,summary,option[value],h1,h2,h3,h4,h5,h6,nav,header,footer,dialog,th,[role="button"],[role="tab"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="navigation"],[role="heading"],[role="dialog"],[role="toolbar"]';
+    const found = [], seen = new WeakSet();
+    function visible(el) {
+      return Boolean(el?.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    }
+    function add(el, original, current, write) {
+      const text = normalize(original);
+      if (text.length < 2 || text.length > 320 || !/\p{L}/u.test(text) ||
+          /^(?:https?:\/\/|www\.)/i.test(text) || /^[\w.+-]+@[\w.-]+$/u.test(text)) return;
+      const han = (text.match(/\p{Script=Han}/gu) || []).length;
+      if (han && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) &&
+          han / (text.match(/\p{L}/gu) || []).length > 0.85) return;
+      const rect = el.getBoundingClientRect();
+      const distance = rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - innerHeight);
+      found.push({ text, distance, apply(translated) {
+        if (!el.isConnected || current() !== original || normalize(translated) === text) return;
+        const next = original.match(/^\s*/)[0] + translated.trim() + original.match(/\s*$/)[0];
+        if (!next.trim()) return;
+        write(next);
+        uiChanges++;
+        originals.push(() => { if (el.isConnected && current() === next) write(original); });
+      } });
+    }
+    for (const el of root.querySelectorAll(selector)) {
+      const option = el.matches('option[value]');
+      const display = option ? el.closest('select') : el;
+      if (!visible(display) || display.closest(ignore) ||
+          (option && el.matches('[hidden],[aria-hidden="true"]'))) continue;
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const p = node.parentElement;
+        if (seen.has(node) || (!option && (!visible(p) || p.closest(ignore))) ||
+            !p || p.closest(selector) !== el) continue;
+        seen.add(node);
+        add(display, node.data, () => node.isConnected && el.contains(node) ? node.data : null, next => { node.data = next; });
+      }
+    }
+    for (const el of root.querySelectorAll('input[placeholder],textarea[placeholder]')) {
+      // 只翻提示文字，不读 value，不处理密码或验证码字段。
+      if (!visible(el) || el.closest(ignore) ||
+          el.matches('input[type="password"],[autocomplete="one-time-code"]')) continue;
+      add(el, el.getAttribute('placeholder'), () => el.getAttribute('placeholder'),
+          next => el.setAttribute('placeholder', next));
+    }
+    found.sort((a, b) => a.distance - b.distance);
+    return found.slice(0, 240);
+  }
+
   function show(el, original, translated) {
     if (!el.isConnected || !translated.trim() || normalize(original) === normalize(translated)) return;
     const span = document.createElement('span');
@@ -283,6 +338,7 @@
     jobs.clear();
     for (const el of rendered) el.remove();
     rendered.clear();
+    uiChanges = 0;
     for (const restore of originals.splice(0)) restore();
     note('');
   }
@@ -309,14 +365,16 @@
     if (failed) throw failure;
   }
 
-  async function start() {
+  async function start(mode = 'body') {
     cfg = readSettings();
     if (!cfg) { note('请先在篡改猴设置 Google 翻译地址和口令'); return; }
     const token = ++run;
+    activeMode = mode;
     active = true;
     busy = true;
     firstVisibleAt = null;
-    note('正在翻译眼前的内容…', null, true);
+    const isUI = mode === 'ui';
+    note(isUI ? '正在翻译网页界面…' : '正在翻译眼前的内容…', null, true);
     // 让 Safari 有机会先绘制反馈，再整理本页正文。
     await new Promise(resolve => {
       let timer;
@@ -325,19 +383,21 @@
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(resume));
     });
     if (token !== run) return;
-    const blocks = pageBlocks();
-    if (!blocks.length) { active = false; busy = false; note('没找到需要翻译的正文'); return; }
+    const blocks = isUI ? interfaceBlocks() : pageBlocks();
+    if (!blocks.length) { active = false; busy = false; note(isUI ? '没找到需要翻译的界面文字' : '没找到需要翻译的正文'); return; }
+    const apply = (el, original, translated) => isUI ? el.apply(translated) : show(el, original, translated);
+    const hasChanges = () => rendered.size > 0 || uiChanges > 0;
     blocks.sort((a, b) => a.distance - b.distance);
     const byText = new Map();
     for (const b of blocks) {
       if (!byText.has(b.text)) byText.set(b.text, []);
-      byText.get(b.text).push(b.el);
+      byText.get(b.text).push(isUI ? b : b.el);
     }
     const work = [];
     for (const [text, elements] of byText) {
       if (cache.has(text)) {
-        for (const el of elements) show(el, text, cache.get(text));
-        if (rendered.size && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
+        for (const el of elements) apply(el, text, cache.get(text));
+        if (hasChanges() && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
       }
       else {
         const parts = splitText(text);
@@ -352,28 +412,28 @@
           if (--task.pending) return;
           const renderedText = task.answers.join(' ');
           cachePut(task.text, renderedText);
-          for (const el of task.elements) show(el, task.text, renderedText);
-          if (rendered.size && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
+          for (const el of task.elements) apply(el, task.text, renderedText);
+          if (hasChanges() && firstVisibleAt === null) { firstVisibleAt = performance.now(); note(''); }
         });
       });
       if (token === run) finishTranslation();
     } catch (error) {
       if (token !== run || error?.cancelled) return;
       busy = false;
-      if (!rendered.size) active = false;
+      if (!hasChanges()) active = false;
       const code = error?.code;
       const label = code === 'BAD_SECRET' ? '口令不匹配，请在篡改猴重新设置' :
         code === 'QUOTA' ? 'Google 今日额度已用完' :
         code === 'NOT_JSON' || code === 'HTTP_401' || code === 'HTTP_403' ? '请检查部署访问权限是否设为「任何人」' :
         code === 'HTTP_404' ? '翻译地址不存在，请核对 /exec 链接' :
         code === 'TIMEOUT' ? 'Google 翻译超时，点此重试' : 'Google 翻译未完成，点此重试';
-      note(label, () => { stop(); void start(); });
+      note(label, () => { stop(); void start(mode); });
     }
   }
 
   function finishTranslation() {
     busy = false;
-    note(readLayout().showCompletion ? '翻译完成，再双击恢复原文' : '');
+    note(readLayout().showCompletion ? (activeMode === 'ui' ? '界面翻译完成，可点「原」恢复' : '翻译完成，再双击恢复原文') : '');
   }
 
   function toggle(viaButton = false) {
@@ -538,7 +598,12 @@
   document.addEventListener('touchcancel', reset, { capture: true, passive: true });
   document.addEventListener('touchend', onEnd, { capture: true, passive: false });
   if (typeof GM_registerMenuCommand === 'function') {
-    GM_registerMenuCommand('翻译整页 / 恢复原文', () => toggle());
+    GM_registerMenuCommand('翻译正文 / 恢复原文', () => toggle());
+    GM_registerMenuCommand('翻译网页界面 / 恢复原文', () => {
+      const restore = active && activeMode === 'ui';
+      if (active || busy) stop();
+      if (!restore) void start('ui');
+    });
     GM_registerMenuCommand('翻译按钮设置', openButtonSettings);
     GM_registerMenuCommand('显示 / 隐藏翻译按钮', () => {
       GM_setValue(BUTTON_KEY, GM_getValue(BUTTON_KEY, true) === false);
