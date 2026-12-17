@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.7
+// @version      1.6.6
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，提供原生页面刷新和手动返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -94,18 +94,7 @@
 
   document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
 
-  // Find global X navigation without depending on its position next to main.
-  const nav = ':is(nav, [role="navigation"])';
-  const homeLink = 'a:is([data-testid="AppTabBar_Home_Link"], [href="/home"])';
-  const notificationsLink = 'a:is([data-testid="AppTabBar_Notifications_Link"], [href="/notifications"])';
-  const outsideContent = ':not(:is(main, [role="main"], article, [role="article"], [role="dialog"], footer, [role="contentinfo"]) *)';
-  const noContent = ':not(:has(main, [role="main"], [data-testid="primaryColumn"], article, [role="article"], [role="dialog"]))';
-
   GM_addStyle(`
-    :is(header, [role="banner"])${outsideContent}${noContent}:has(${nav} ${homeLink}):has(${nav} ${notificationsLink}),
-    ${nav}${outsideContent}${noContent}:has(${homeLink}):has(${notificationsLink}) {
-      display: none !important;
-    }
     :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
     main [data-testid="sidebarColumn"],
     body:has(main [data-testid="primaryColumn"]) :is(
