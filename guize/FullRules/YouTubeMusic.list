@@ -1,8 +1,0 @@
-# Source: https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/QuantumultX/YouTubeMusic/YouTubeMusic.list
-# Upstream: blackmatrix7/ios_rule_script, GPL-2.0, see LICENSE-blackmatrix7.txt.
-# NAME: YouTubeMusic
-# AUTHOR: blackmatrix7
-# REPO: https://github.com/blackmatrix7/ios_rule_script
-# UPDATED: 2025-06-06 09:15:10
-# Normalized rule syntax; no policy changes.
-DOMAIN,music.youtube.com
