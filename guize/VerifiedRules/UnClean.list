@@ -1,0 +1,8 @@
+# Source: https://cdn.jsdelivr.net/gh/syn0289/laobai@main/guize/QuantumultX/UnClean.list
+# Source repository owned by syn0289.
+# Normalized rule syntax; no policy changes.
+DOMAIN-SUFFIX,theoryaccelerated.com
+DOMAIN-SUFFIX,hongxingdlhome
+DOMAIN-SUFFIX,hongxingdl
+DOMAIN-SUFFIX,hongxingyun
+DOMAIN-SUFFIX,hongxing5s
