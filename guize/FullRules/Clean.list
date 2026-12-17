@@ -1,0 +1,5 @@
+# Source: https://cdn.jsdelivr.net/gh/syn0289/laobai@main/guize/QuantumultX/Clean.list
+# Source repository owned by syn0289.
+# Normalized rule syntax; no policy changes.
+DOMAIN-SUFFIX,greasyfork.org
+DOMAIN-SUFFIX,afdian.com

@@ -1,0 +1,8 @@
+# Source: https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/QuantumultX/Threads/Threads.list
+# Upstream: blackmatrix7/ios_rule_script, GPL-2.0, see LICENSE-blackmatrix7.txt.
+# NAME: Threads
+# AUTHOR: blackmatrix7
+# REPO: https://github.com/blackmatrix7/ios_rule_script
+# UPDATED: 2024-01-08 16:02:59
+# Normalized rule syntax; no policy changes.
+DOMAIN-SUFFIX,threads.net
