@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.7.4
+// @version      1.7.5
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，提供原生页面刷新和手动返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -20,9 +20,9 @@
 
   const homePath = /^\/home\/?$/;
 
-  const domainMarker = ' [摸鱼X域]';
+  const windowTitle = 'ChatGPT';
   function markTitle() {
-    if (!document.title.endsWith(domainMarker)) document.title = (document.title || 'X') + domainMarker;
+    if (document.title !== windowTitle) document.title = windowTitle;
   }
 
   function watchTitle() {
