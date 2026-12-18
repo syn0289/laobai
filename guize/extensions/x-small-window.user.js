@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.7.1
+// @version      1.7.2
 // @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，小窗按比例缩小配图、外链大封面与外框，提供原生页面刷新和手动返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -105,6 +105,9 @@
   const photoUrl = /\/status\/(\d+)\/photo\/\d+\/?$/;
   const noGallery = '[role="dialog"], [aria-modal="true"], [data-testid="videoPlayer"], [data-testid="card.wrapper"]';
   const largeCover = '[data-testid="card.layoutLarge.media"]';
+  const carouselSelector = '[data-testid="ScrollSnap-List"], [data-testid="ScrollSnap-SwipeableList"], [class~="snap-x"]';
+  const carouselControl = '[data-testid="ScrollSnap-prevButtonWrapper"], [data-testid="ScrollSnap-nextButtonWrapper"]';
+  const carouselPhoto = '[data-testid="tweetPhoto"], a[href*="/status/"][href*="/photo/"]';
   const cardWrapper = '[data-testid="card.wrapper"]';
   const enabledKey = 'fitNativePhotoGallery';
   let fitPhotos = typeof GM_getValue !== 'function' || GM_getValue(enabledKey, true);
@@ -163,6 +166,41 @@
     }
   }
 
+  function fitPhotoCarousels(article) {
+    const list = [...article.querySelectorAll(carouselSelector)].filter(el =>
+      el.closest(post) === article && !el.closest(noGallery) &&
+      el.querySelector(carouselPhoto) &&
+      !el.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]') &&
+      !el.querySelector(videoEvidence) &&
+      /^(auto|scroll|overlay)$/.test(getComputedStyle(el).overflowX) &&
+      el.scrollWidth > el.clientWidth + 4);
+    for (const scroller of list) {
+      if (list.some(other => other !== scroller && scroller.contains(other))) continue;
+      // Verify the viewport, not every slide: off-screen slides are intentionally clipped.
+      const viewport = rect(scroller);
+      let frame = scroller;
+      const layoutOnly = el => {
+        if (el === scroller || el.matches(carouselControl)) return true;
+        return el.matches('div, span, section') &&
+          !el.matches('[role]:not([role="group"],[role="region"],[role="list"],[role="presentation"])') &&
+          !el.matches(cardWrapper) &&
+          !Array.from(el.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()) &&
+          Array.from(el.children).every(layoutOnly);
+      };
+      for (let parent = scroller.parentElement; parent && parent !== article; parent = parent.parentElement) {
+        if (!layoutOnly(parent)) break;
+        const outer = rect(parent);
+        if (hasArea(outer) && containsRect(outer, viewport) &&
+            outer.height <= viewport.height + 32 && outer.width <= viewport.width + 32) frame = parent;
+      }
+      const beforeScroll = scroller.scrollWidth - scroller.clientWidth;
+      scaleMediaBlock(article, frame, [scroller]);
+      if (frame.hasAttribute(galleryAttr) && Math.abs((scroller.scrollWidth - scroller.clientWidth) - beforeScroll) > 8) {
+        resetGallery(frame);
+      }
+    }
+  }
+
   function fitArticle(article) {
     for (const el of article.querySelectorAll(gallerySelector)) {
       if (el.closest(post) === article) resetGallery(el);
@@ -171,9 +209,10 @@
         !article.closest(primary) || article.closest(noGallery) || !CSS.supports('zoom', '.5')) return;
 
     fitLinkCovers(article);
+    fitPhotoCarousels(article);
     const photos = new Map();
     for (const marker of article.querySelectorAll(photoTestId)) {
-      if (marker.closest(post) !== article || marker.closest(noGallery)) continue;
+      if (marker.closest(post) !== article || marker.closest(noGallery) || marker.closest(carouselSelector)) continue;
       if (!marker.matches(mediaImage) && !marker.querySelector(mediaImage)) continue;
       const link = marker.closest('a[href]') || marker.querySelector('a[href*="/photo/"]');
       const key = link && photoUrl.exec(link.pathname)?.[1];
