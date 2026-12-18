@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.7.0
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，小窗按比例缩小配图和原外框，提供原生页面刷新和手动返回顶部。
+// @version      1.7.1
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，小窗按比例缩小配图、外链大封面与外框，提供原生页面刷新和手动返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
@@ -104,6 +104,8 @@
   const mediaImage = 'img[src*="pbs.twimg.com/media/"], [style*="pbs.twimg.com/media/"]';
   const photoUrl = /\/status\/(\d+)\/photo\/\d+\/?$/;
   const noGallery = '[role="dialog"], [aria-modal="true"], [data-testid="videoPlayer"], [data-testid="card.wrapper"]';
+  const largeCover = '[data-testid="card.layoutLarge.media"]';
+  const cardWrapper = '[data-testid="card.wrapper"]';
   const enabledKey = 'fitNativePhotoGallery';
   let fitPhotos = typeof GM_getValue !== 'function' || GM_getValue(enabledKey, true);
 
@@ -117,6 +119,50 @@
     outer.left <= inner.left + 2 && outer.right >= inner.right - 2 &&
     outer.top <= inner.top + 2 && outer.bottom >= inner.bottom - 2;
 
+  function scaleMediaBlock(article, root, mediaBoxes) {
+    const before = rect(root);
+    const beforeArticle = rect(article).height;
+    const scale = Math.min(1, galleryLimit / Math.max(before.width, before.height));
+    if (scale > .97 || getComputedStyle(root).position === 'absolute' || !hasArea(before)) return;
+    const boxes = mediaBoxes.map(box => [box, rect(box)]);
+    root.style.setProperty('--moyu-gallery-w', before.width + 'px');
+    root.style.setProperty('--moyu-gallery-h', before.height + 'px');
+    root.style.setProperty('--moyu-gallery-zoom', scale);
+    root.setAttribute(galleryAttr, '');
+    const after = rect(root);
+    const articleSavings = beforeArticle - rect(article).height;
+    const matchesScale = (oldSize, newSize) => Math.abs(oldSize * scale - newSize) <= 3;
+    if (!matchesScale(before.width, after.width) || !matchesScale(before.height, after.height) ||
+        articleSavings + 6 < before.height - after.height ||
+        !boxes.every(([box, prev]) => {
+          const current = rect(box);
+          return containsRect(after, current) && matchesScale(prev.width, current.width) &&
+            matchesScale(prev.height, current.height) &&
+            matchesScale(prev.left - before.left, current.left - after.left) &&
+            matchesScale(prev.top - before.top, current.top - after.top);
+        })) resetGallery(root);
+  }
+
+  function fitLinkCovers(article) {
+    for (const cover of article.querySelectorAll(largeCover)) {
+      const card = cover.closest(cardWrapper);
+      if (!card || cover.closest(post) !== article ||
+          cover.closest('[role="dialog"], [aria-modal="true"]') ||
+          card.querySelector('video, [data-testid="videoPlayer"], [data-testid="playButton"], [data-testid="videoComponent"]')) continue;
+      const links = [cover.closest('a[href]'), ...cover.querySelectorAll('a[href]')].filter(Boolean);
+      const link = links.find(el => /^https?:$/.test(el.protocol) &&
+          !/^(?:[^.]+\.)*(?:x|twitter)\.com$/i.test(el.hostname));
+      if (!link || !cover.querySelector('img[src], [style*="url("]')) continue;
+      if (link.contains(cover)) {
+        // A card-wide hit area may also wrap the unscaled source/title.
+        scaleMediaBlock(article, cover, [cover]);
+      } else {
+        // Leave the source label (outside the media) at its regular size.
+        scaleMediaBlock(article, cover, [link]);
+      }
+    }
+  }
+
   function fitArticle(article) {
     for (const el of article.querySelectorAll(gallerySelector)) {
       if (el.closest(post) === article) resetGallery(el);
@@ -124,6 +170,7 @@
     if (!article.isConnected || !fitPhotos || photoUrl.test(location.pathname) ||
         !article.closest(primary) || article.closest(noGallery) || !CSS.supports('zoom', '.5')) return;
 
+    fitLinkCovers(article);
     const photos = new Map();
     for (const marker of article.querySelectorAll(photoTestId)) {
       if (marker.closest(post) !== article || marker.closest(noGallery)) continue;
@@ -175,27 +222,7 @@
       if ([...roots].some(other => other !== root && (other.contains(root) ||
           (other.parentElement === root.parentElement && rect(other).top < rect(root).bottom &&
            rect(root).top < rect(other).bottom)))) continue;
-      const before = rect(root);
-      const beforeArticle = rect(article).height;
-      const scale = Math.min(1, galleryLimit / Math.max(before.width, before.height));
-      if (scale > .97 || getComputedStyle(root).position === 'absolute') continue;
-      const boxes = mediaOnly(root).map(({box}) => [box, rect(box)]);
-      root.style.setProperty('--moyu-gallery-w', before.width + 'px');
-      root.style.setProperty('--moyu-gallery-h', before.height + 'px');
-      root.style.setProperty('--moyu-gallery-zoom', scale);
-      root.setAttribute(galleryAttr, '');
-      const after = rect(root);
-      const articleSavings = beforeArticle - rect(article).height;
-      const matchesScale = (oldSize, newSize) => Math.abs(oldSize * scale - newSize) <= 3;
-      if (!matchesScale(before.width, after.width) || !matchesScale(before.height, after.height) ||
-          articleSavings + 6 < before.height - after.height ||
-          !boxes.every(([box, prev]) => {
-            const current = rect(box);
-            return containsRect(after, current) && matchesScale(prev.width, current.width) &&
-              matchesScale(prev.height, current.height) &&
-              matchesScale(prev.left - before.left, current.left - after.left) &&
-              matchesScale(prev.top - before.top, current.top - after.top);
-          })) resetGallery(root);
+      scaleMediaBlock(article, root, mediaOnly(root).map(p => p.box));
     }
   }
 
@@ -224,7 +251,7 @@
     attributes: true, attributeFilter: ['src', 'srcset', 'href', 'data-testid', 'role', 'aria-modal']});
   const rescanPhotos = () => enqueuePhotos(document.documentElement);
   document.addEventListener('load', e => {
-    if (e.target instanceof HTMLImageElement && e.target.closest(photoTestId)) enqueuePhotos(e.target);
+    if (e.target instanceof HTMLImageElement && e.target.closest(photoTestId + ", " + largeCover)) enqueuePhotos(e.target);
   }, true);
   window.addEventListener('resize', rescanPhotos);
   window.addEventListener('popstate', rescanPhotos);
