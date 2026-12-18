@@ -1,14 +1,17 @@
 // ==UserScript==
 // @name         X 页面调整
 // @namespace    local.moyu.x
-// @version      1.6.6
-// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，保留帖图原色和原尺寸，提供原生页面刷新和手动返回顶部。
+// @version      1.6.8
+// @description  X PWA 默认显示推荐流，整条隐藏含视频的帖子，帖图默认显示小缩略图，提供原生页面刷新和手动返回顶部。
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @updateURL    https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
 // @downloadURL  https://raw.githubusercontent.com/syn0289/laobai/main/guize/extensions/x-small-window.user.js
 // @run-at       document-start
 // @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
 // @noframes
 // ==/UserScript==
 
@@ -94,6 +97,109 @@
 
   document.documentElement?.toggleAttribute('data-moyu-home', homePath.test(location.pathname));
 
+
+  // Only X's native photo links, not profile avatars, card previews or player thumbnails.
+  const photoSelector = 'a[href*="/status/"][href*="/photo/"]';
+  const photoPath = /^\/(?:[^/]+|i\/web)\/status\/\d+\/photo\/\d+\/?$/;
+  const photoMedia = '[data-testid="tweetPhoto"]';
+  const blockedPhotoContext = '[role="dialog"], [aria-modal="true"], [data-testid="videoPlayer"]';
+  const marker = 'data-moyu-compact-photo';
+  const markerSelector = `[${marker}]`;
+  const setting = 'compactPhotos';
+  const displayFlag = 'data-moyu-compact-photos';
+  let compact = typeof GM_getValue !== 'function' || GM_getValue(setting, true);
+  function syncCompactSetting() {
+    document.documentElement?.toggleAttribute(displayFlag, compact);
+  }
+  syncCompactSetting();
+  if (!document.documentElement) document.addEventListener('DOMContentLoaded', syncCompactSetting, {once: true});
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('切换小缩略图 / 原尺寸', () => {
+      compact = !compact;
+      GM_setValue(setting, compact);
+      syncCompactSetting();
+    });
+  }
+
+  function isPhotoLink(link) {
+    return photoPath.test(link.pathname) && !link.closest(blockedPhotoContext) &&
+      (link.closest(photoMedia) || link.querySelector(photoMedia)) &&
+      link.querySelector('img[src*="pbs.twimg.com/media/"], [style*="pbs.twimg.com/media/"]');
+  }
+  function compactArticle(article) {
+    const layout = new Map();
+    if (article.isConnected && article.closest(primary) && !article.closest(blockedPhotoContext)) {
+      const links = [...article.querySelectorAll(photoSelector)].filter(link => link.closest(post) === article && isPhotoLink(link));
+      const photoLinks = new Set(links);
+      const wrappers = new Map();
+      // A layout-only branch may contain known photo links and structural divs/spans,
+      // never text, unrelated links, videos or controls belonging to the post.
+      function classify(node) {
+        if (wrappers.has(node)) return wrappers.get(node);
+        let count = -1;
+        if (photoLinks.has(node)) count = 1;
+        else if (node.matches('div, span') && !node.matches(blockedPhotoContext) &&
+            !node.matches('[role]:not([role="presentation"]), [tabindex], [contenteditable]') &&
+            !Array.from(node.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+          const results = Array.from(node.children, classify);
+          if (results.every(value => value >= 0)) count = results.reduce((a, b) => a + b, 0);
+        }
+        wrappers.set(node, count);
+        return count;
+      }
+      const roots = new Set();
+      for (const link of links) {
+        let root = link;
+        while (root.parentElement && root.parentElement !== article && classify(root.parentElement) > 0) {
+          root = root.parentElement;
+        }
+        roots.add(root);
+      }
+      function mark(node, isRoot = false) {
+        if (photoLinks.has(node)) { layout.set(node, 'link'); return; }
+        const count = classify(node);
+        if (count === 0) { layout.set(node, 'spacer'); return; }
+        layout.set(node, isRoot ? 'row' : 'branch');
+        for (const child of node.children) mark(child);
+      }
+      for (const root of roots) mark(root, true);
+    }
+    for (const node of article.querySelectorAll(markerSelector)) {
+      if (node.closest(post) === article && !layout.has(node)) node.removeAttribute(marker);
+    }
+    for (const [node, value] of layout) {
+      if (node.getAttribute(marker) !== value) node.setAttribute(marker, value);
+    }
+  }
+
+  const dirtyPhotoArticles = new Set();
+  let photoFrame = 0;
+  function queuePhotoArticles(node) {
+    if (!(node instanceof Element)) return;
+    const nearest = node.closest(post);
+    if (nearest) dirtyPhotoArticles.add(nearest);
+    for (const article of node.querySelectorAll(post)) dirtyPhotoArticles.add(article);
+    if (!photoFrame && dirtyPhotoArticles.size) {
+      photoFrame = requestAnimationFrame(() => {
+        photoFrame = 0;
+        for (const article of dirtyPhotoArticles) compactArticle(article);
+        dirtyPhotoArticles.clear();
+      });
+    }
+  }
+  const photoObserver = new MutationObserver(records => {
+    for (const record of records) {
+      const owner = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(post);
+      if (owner) queuePhotoArticles(owner);
+      else for (const node of record.addedNodes) queuePhotoArticles(node);
+    }
+  });
+  photoObserver.observe(document, {
+    subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ['href', 'src', 'style', 'data-testid', 'role', 'aria-modal']
+  });
+  queuePhotoArticles(document.documentElement);
+
   GM_addStyle(`
     :has(> main [data-testid="primaryColumn"]) > :is(header, [role="banner"]),
     main [data-testid="sidebarColumn"],
@@ -165,6 +271,62 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       shape-rendering: geometricPrecision;
+    }
+
+
+    /* Keep the native link/viewer. Only collapse wrappers around feed photos. */
+    html[${displayFlag}] ${primary} [${marker}="row"] {
+      display: flex !important;
+      flex: 0 1 auto !important;
+      flex-flow: row wrap !important;
+      justify-content: flex-start !important;
+      align-items: flex-start !important;
+      gap: 4px !important;
+      position: relative !important;
+      box-sizing: border-box !important;
+      width: max-content !important;
+      max-width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
+      margin-top: 8px !important;
+      padding: 0 !important;
+      aspect-ratio: auto !important;
+      overflow: visible !important;
+    }
+    html[${displayFlag}] ${primary} [${marker}="branch"] { display: contents !important; }
+    html[${displayFlag}] ${primary} [${marker}="spacer"] { display: none !important; }
+    html[${displayFlag}] ${primary} [${marker}="link"] {
+      display: block !important;
+      flex: 0 0 auto !important;
+      position: relative !important;
+      inset: auto !important;
+      box-sizing: border-box !important;
+      width: 96px !important;
+      max-width: 100% !important;
+      height: 96px !important;
+      min-height: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border-radius: 6px !important;
+      overflow: hidden !important;
+    }
+    html[${displayFlag}] ${primary} [${marker}="link"] div:has(img[src*="pbs.twimg.com/media/"], [style*="pbs.twimg.com/media/"]),
+    html[${displayFlag}] ${primary} [${marker}="link"] div[style*="pbs.twimg.com/media/"] {
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      padding: 0 !important;
+      background-size: contain !important;
+      background-repeat: no-repeat !important;
+      background-position: center !important;
+    }
+    html[${displayFlag}] ${primary} [${marker}="link"] img[src*="pbs.twimg.com/media/"] {
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain !important;
     }
 
     /* Hide the whole post, including the timeline wrapper and mixed-media thumbnails.
